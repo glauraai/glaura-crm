@@ -13,10 +13,18 @@ import {
 import { cn } from "@/lib/utils";
 import { LeadProvenance } from "@/components/LeadProvenance";
 
-export function SalonCard({ salon, canDelete = false }: { salon: SalonListItem; canDelete?: boolean }) {
+export function SalonCard({
+  salon,
+  canDelete = false,
+  detailHref,
+}: {
+  salon: SalonListItem;
+  canDelete?: boolean;
+  detailHref?: string;
+}) {
   return (
     <div className="group relative rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 transition hover:shadow-md hover:ring-rose-200">
-      <Link href={`/salons/${salon.id}`} aria-label={`Ouvrir ${salon.name}`} className="absolute inset-0 rounded-2xl" />
+      <Link href={detailHref ?? `/salons/${salon.id}`} aria-label={`Ouvrir ${salon.name}`} className="absolute inset-0 rounded-2xl" />
 
       {salon.type && (
         <span className={cn("absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-white", TYPE_STYLE[salon.type])}>

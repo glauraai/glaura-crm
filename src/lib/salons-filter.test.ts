@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildOriginWhere, isWebsiteOrigin } from "./salons-filter";
+import { buildOriginWhere, isWebsiteOrigin, safeSalonsBackHref } from "./salons-filter";
 
 describe("salons-filter website & provenance clauses", () => {
+  it("validates safeSalonsBackHref and blocks external URLs", () => {
+    expect(safeSalonsBackHref("/salons?origin=website&status=INTERESSE")).toBe("/salons?origin=website&status=INTERESSE");
+    expect(safeSalonsBackHref("/salons")).toBe("/salons");
+    expect(safeSalonsBackHref("https://evil.com")).toBe("/salons");
+    expect(safeSalonsBackHref("//evil.com/salons")).toBe("/salons");
+    expect(safeSalonsBackHref("/dashboard")).toBe("/salons");
+    expect(safeSalonsBackHref(undefined)).toBe("/salons");
+  });
   it("recognizes all website origin filter keys", () => {
     expect(isWebsiteOrigin("website")).toBe(true);
     expect(isWebsiteOrigin("website_pro")).toBe(true);
