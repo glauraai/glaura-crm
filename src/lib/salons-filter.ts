@@ -114,3 +114,16 @@ export const GTM_FILTER_LABELS: Record<string, string> = {
   C: "C · Nurture (< 45)",
   CHAINE: "Chaînes / Franchises",
 };
+
+/**
+ * Validates a `back` query parameter returned to `/salons` so users keep their
+ * active filters when clicking `← Salons` without allowing open redirects.
+ */
+export function safeSalonsBackHref(raw: string | undefined): string {
+  if (!raw) return "/salons";
+  const trimmed = raw.trim();
+  if (trimmed === "/salons" || trimmed.startsWith("/salons?")) {
+    return trimmed;
+  }
+  return "/salons";
+}

@@ -12,6 +12,7 @@ import { parisDay } from "@/lib/availability";
 import { OnboardingPasswordReveal } from "@/components/OnboardingPasswordReveal";
 import { SalonEditModal } from "@/components/SalonEditModal";
 import { canEditSalon, getSalon, getAssignableUsers } from "@/lib/salons";
+import { safeSalonsBackHref } from "@/lib/salons-filter";
 import { prisma } from "@/lib/db";
 import { addReminder, approveProIdentityAndRetry, changeStatus, completeReminder, logActivity, queueFollowUpEmail, setDailyPriority, triggerOnboarding, updateSalon } from "@/lib/actions";
 import { addContact, createOpportunity, moveOpportunityStage, releaseSalonToPool } from "@/lib/pipeline/actions";
@@ -99,6 +100,7 @@ export default async function SalonDetailPage({
   ]);
   const mySender = repSender(myAccount);
   if (!salon) notFound();
+  const backHref = safeSalonsBackHref(sp.back);
   const canEdit = canEditSalon(me, salon);
   const growth = computeThreeMonthAudienceGrowth(salon.socialSnapshots);
   const prepBrief = (salon.prepBriefJson ?? null) as {
@@ -176,7 +178,7 @@ export default async function SalonDetailPage({
     <div className="mx-auto max-w-5xl p-6">
       {onboardingBusy && <AutoRefresh intervalMs={5000} />}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <Link href="/salons" className="text-sm text-slate-500 hover:text-slate-700">← Salons</Link>
+        <Link href={backHref} className="text-sm text-slate-500 hover:text-slate-700">← Salons</Link>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
             <form action={triggerScoutBrief}>
@@ -194,7 +196,7 @@ export default async function SalonDetailPage({
             {salon.assignedToId && salon.status !== "SIGNE" && (
               <form action={releaseSalonToPool}>
                 <input type="hidden" name="salonId" value={id} />
-                <input type="hidden" name="returnTo" value="/salons" />
+                <input type="hidden" name="returnTo" value={backHref} />
                 <SubmitButton className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100">
                   Rendre au pool commun
                 </SubmitButton>
