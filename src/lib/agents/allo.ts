@@ -19,8 +19,15 @@ export function verifyAlloSignature(input: {
   if (Math.abs(nowSec - tsNum) > MAX_TIMESTAMP_DRIFT_SEC) return false;
 
   const signedContent = webhookId ? `${webhookId}.${timestamp}.${rawBody}` : `${timestamp}.${rawBody}`;
-  const expectedB64 = createHmac("sha256", secret).update(signedContent).digest("base64");
-  const expectedHex = createHmac("sha256", secret).update(signedContent).digest("hex");
+  // Standard Webhooks (Svix / WithAllo): secrets prefixed with `whsec_` are
+  // base64-encoded raw HMAC keys; strip the prefix and decode to bytes.
+  const trimmedSecret = secret.trim();
+  const keyMaterial: Buffer | string = trimmedSecret.startsWith("whsec_")
+    ? Buffer.from(trimmedSecret.slice("whsec_".length), "base64")
+    : trimmedSecret;
+
+  const expectedB64 = createHmac("sha256", keyMaterial).update(signedContent).digest("base64");
+  const expectedHex = createHmac("sha256", keyMaterial).update(signedContent).digest("hex");
 
   const candidates = signature
     .split(/\s+/)
