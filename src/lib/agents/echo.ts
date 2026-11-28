@@ -112,7 +112,8 @@ export async function runEchoExtraction(input: {
 
   const msg = await client.messages.create({
     model,
-    max_tokens: 1200,
+    // Haiku 5.5 allocates thinking tokens inside max_tokens — keep >= 2000 so JSON is never truncated.
+    max_tokens: 2000,
     system: [{ type: "text", text: ECHO_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: userPrompt }],
   });
@@ -122,10 +123,15 @@ export async function runEchoExtraction(input: {
     throw new Error("Réponse ECHO vide.");
   }
 
-  const cleaned = textBlock.text
+  let cleaned = textBlock.text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
 
   const rawUsage = msg.usage as unknown as Record<string, number | undefined>;
   const inputTokens = rawUsage.input_tokens ?? 0;
