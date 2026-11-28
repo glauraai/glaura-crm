@@ -73,6 +73,11 @@ enum LeadSource {
   SCRAPE
 }
 
+enum AcquisitionChannel {
+  ADS
+  ORGANIC
+}
+
 // Prospection: salons discovered on public booking directories, not yet CRM leads.
 enum ProspectSource {
   GOOGLE
@@ -273,6 +278,12 @@ model Salon {
   leadTemperature      String?
   accountStatusLabel   String?
   sourceLabel          String?
+  acquisitionChannel   AcquisitionChannel?
+  utmSource            String?
+  utmMedium            String?
+  utmCampaign          String?
+  adClickId            String?
+  referrer             String?
 
   assignedToId String?
   assignedTo   User?   @relation("AssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
@@ -346,6 +357,7 @@ model Salon {
   @@index([airtableBaseId])
   @@index([archivedAt])
   @@index([gtmPriority, gtmScore])
+  @@index([acquisitionChannel])
 }
 
 // A salon discovered on a public booking directory (Planity/Treatwell/Booksy/Fresha).

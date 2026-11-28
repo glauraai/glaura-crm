@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOriginWhere, isWebsiteOrigin, safeSalonsBackHref } from "./salons-filter";
+import { buildChannelWhere, buildOriginWhere, isWebsiteOrigin, safeSalonsBackHref } from "./salons-filter";
 
 describe("salons-filter website & provenance clauses", () => {
   it("validates safeSalonsBackHref and blocks external URLs", () => {
@@ -34,5 +34,12 @@ describe("salons-filter website & provenance clauses", () => {
   it("returns null for unknown origin keys", () => {
     expect(buildOriginWhere("unknown")).toBeNull();
     expect(buildOriginWhere(undefined)).toBeNull();
+  });
+
+  it("builds acquisition channel filter clauses for Ads and Organic", () => {
+    expect(buildChannelWhere("ads")).toEqual({ acquisitionChannel: "ADS" });
+    expect(buildChannelWhere("organic")).toEqual({ acquisitionChannel: "ORGANIC" });
+    expect(buildChannelWhere("other")).toBeNull();
+    expect(buildChannelWhere(undefined)).toBeNull();
   });
 });
