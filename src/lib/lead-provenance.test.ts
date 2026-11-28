@@ -4,12 +4,29 @@ import { leadProvenance } from "./lead-provenance";
 describe("lead provenance", () => {
   it("keeps the recorded acquisition channel separate from an Airtable import", () => {
     expect(leadProvenance({ source: "AIRTABLE", sourceLabel: "Instagram" })).toEqual({
-      label: "Instagram", detail: "Import Airtable", url: null,
+      label: "Instagram", detail: "Import Airtable", url: null, acquisition: null,
     });
   });
   it("uses a converted prospect's discovery source and URL", () => {
     expect(leadProvenance({ source: "SCRAPE", sourceLabel: "Prospection google", prospect: { source: "GOOGLE", sourceUrl: "https://maps.google.com/example" } })).toEqual({
-      label: "Google", detail: "Prospection google", url: "https://maps.google.com/example",
+      label: "Google", detail: "Prospection google", url: "https://maps.google.com/example", acquisition: null,
+    });
+  });
+  it("surfaces Ads vs Organic acquisition badges on website leads", () => {
+    expect(
+      leadProvenance({
+        source: "IMPORT",
+        sourceLabel: "laura_essai",
+        externalRef: "self_serve:uid1",
+        acquisitionChannel: "ADS",
+        adClickId: "fbclid:abc",
+        utmCampaign: "laura-paris",
+      }),
+    ).toEqual({
+      label: "Essai Laura (/laura)",
+      detail: "Site web · démo interactive",
+      url: null,
+      acquisition: { channel: "ADS", label: "Ads · Meta", detail: "laura-paris" },
     });
   });
   it("does not infer Instagram acquisition from a contact handle", () => {

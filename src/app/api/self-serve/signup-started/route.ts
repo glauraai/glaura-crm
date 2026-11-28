@@ -18,6 +18,7 @@ import { proPlanCodeSchema } from "@/lib/onboarding/pro-plan";
 import { prisma } from "@/lib/db";
 import { isBearerAuthorized } from "@/lib/bearer-auth";
 import { normalizeInstagramHandle } from "@/lib/instagram";
+import { attributionFieldShape } from "@/lib/leads/attribution";
 import { registerSignupStarted } from "@/lib/onboarding/signup-started";
 
 export const runtime = "nodejs";
@@ -33,6 +34,7 @@ const BodySchema = z.object({
   instagramHandle: z.string().trim().max(500).optional().transform(normalizeInstagramHandle),
   planCode: proPlanCodeSchema.optional(),
   onboardingFlow: z.literal("demo").optional(),
+  ...attributionFieldShape,
 });
 
 export async function POST(req: NextRequest) {

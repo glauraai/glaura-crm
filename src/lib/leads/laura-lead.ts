@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { normalizeInstagramHandle } from "@/lib/instagram";
+import { attributionFieldShape } from "@/lib/leads/attribution";
 import type { $Enums } from "@/generated/prisma/client";
 
 type BookingTool = $Enums.BookingTool;
@@ -27,9 +28,7 @@ export const lauraLeadSchema = z.object({
    *  the idempotency key so the two systems point at the same lead. */
   airtableRecordId: z.string().trim().max(64).optional().nullable(),
   source: z.string().trim().max(255).optional().nullable(),
-  utmSource: z.string().trim().max(255).optional().nullable(),
-  utmMedium: z.string().trim().max(255).optional().nullable(),
-  utmCampaign: z.string().trim().max(255).optional().nullable(),
+  ...attributionFieldShape,
   /** True once the salon has typed the SMS code we sent to `phone`.
    *
    *  The lead itself is recorded either way — a commercial can call back a
