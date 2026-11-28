@@ -294,6 +294,18 @@ export default async function SalonDetailPage({
                   <Row label="Priorité" value={salon.priorityLabel} />
                   <Row label="Lead" value={salon.leadTemperature ? LEAD_TEMPERATURE_LABEL[salon.leadTemperature] ?? salon.leadTemperature : null} />
                   <Row label="Provenance" value={<LeadProvenance lead={salon} />} />
+                  {(salon.utmSource || salon.utmMedium || salon.utmCampaign || salon.referrer || salon.adClickId) && (
+                    <Row
+                      label="UTM / Source"
+                      value={
+                        <span className="text-xs text-slate-600 break-all">
+                          {[salon.utmSource, salon.utmMedium, salon.utmCampaign].filter(Boolean).join(" / ") ||
+                            salon.referrer ||
+                            (salon.adClickId ? salon.adClickId.split(":")[0] : null)}
+                        </span>
+                      }
+                    />
+                  )}
                   <Row label="Compte" value={salon.accountStatusLabel} />
                   <Row label="Signature" value={formatDate(salon.signedAt)} />
                   <Row label="Activation" value={formatDate(salon.activatedAt)} />

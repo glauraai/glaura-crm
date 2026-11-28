@@ -115,6 +115,19 @@ export const GTM_FILTER_LABELS: Record<string, string> = {
   CHAINE: "Chaînes / Franchises",
 };
 
+export type AcquisitionChannelFilterKey = "ads" | "organic";
+
+export const CHANNEL_FILTER_LABELS: Record<AcquisitionChannelFilterKey, string> = {
+  ads: "Ads (payant)",
+  organic: "Organique",
+};
+
+export function buildChannelWhere(channel: string | undefined): Prisma.SalonWhereInput | null {
+  if (channel === "ads") return { acquisitionChannel: "ADS" };
+  if (channel === "organic") return { acquisitionChannel: "ORGANIC" };
+  return null;
+}
+
 /**
  * Validates a `back` query parameter returned to `/salons` so users keep their
  * active filters when clicking `← Salons` without allowing open redirects.

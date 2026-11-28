@@ -12,10 +12,11 @@ import type { ProPlanCode } from "@/lib/onboarding/pro-plan";
  */
 
 import type { PrismaClient } from "@/generated/prisma/client";
+import { classifyAcquisition, mergeFirstTouchAttribution, type AttributionInput } from "@/lib/leads/attribution";
 import { slugify } from "@/lib/slugs";
 import { detectBookingTool, reserveSalonSlug } from "./self-serve-salon";
 
-export type SignupStartedInput = {
+export type SignupStartedInput = AttributionInput & {
   /** Firebase uid of the minimal account the portal created. */
   targetUid: string;
   email: string;
@@ -58,27 +59,41 @@ export async function registerSignupStarted(
 
   const existing = await prisma.salon.findFirst({
     where: { externalRef },
-    select: { id: true, accountStatusLabel: true },
+    select: {
+      id: true,
+      accountStatusLabel: true,
+      acquisitionChannel: true,
+      utmSource: true,
+      utmMedium: true,
+      utmCampaign: true,
+      adClickId: true,
+      referrer: true,
+    },
   });
+  const classifiedAttribution = classifyAcquisition(input);
 
   if (existing) {
     const resettable = !existing.accountStatusLabel ||
       RESETTABLE_LABELS.has(existing.accountStatusLabel);
+    const attributionPatch = mergeFirstTouchAttribution(existing, classifiedAttribution);
     await prisma.salon.update({
       where: { id: existing.id },
       data: {
         ...contactFields,
+        ...attributionPatch,
         ...(resettable ? { accountStatusLabel: "signup_started" } : {}),
       },
     });
     return { salonId: existing.id, created: false };
   }
 
+  const createAttribution = mergeFirstTouchAttribution(null, classifiedAttribution);
   let salon: { id: string };
   try {
     salon = await prisma.salon.create({
       data: {
         ...contactFields,
+        ...createAttribution,
         slug: await reserveSalonSlug(prisma, slugify(input.salonName)),
         source: "IMPORT",
         externalRef,
@@ -91,11 +106,23 @@ export async function registerSignupStarted(
     // Double-submit race: both requests miss the findFirst, the loser hits the
     // unique externalRef (P2002). Treat it as the update path it should be.
     if ((error as { code?: string })?.code === "P2002") {
-      const raced = await prisma.salon.findFirst({ where: { externalRef }, select: { id: true } });
+      const raced = await prisma.salon.findFirst({
+        where: { externalRef },
+        select: {
+          id: true,
+          acquisitionChannel: true,
+          utmSource: true,
+          utmMedium: true,
+          utmCampaign: true,
+          adClickId: true,
+          referrer: true,
+        },
+      });
       if (raced) {
+        const attributionPatch = mergeFirstTouchAttribution(raced, classifiedAttribution);
         await prisma.salon.update({
           where: { id: raced.id },
-          data: { ...contactFields, accountStatusLabel: "signup_started" },
+          data: { ...contactFields, ...attributionPatch, accountStatusLabel: "signup_started" },
         });
         return { salonId: raced.id, created: false };
       }

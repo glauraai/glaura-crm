@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { activeDailyPriorityDateFilter } from "@/lib/dailyPriority";
 import { phoneSearchTerm } from "@/lib/phone";
 import { isManagerOrAdmin } from "@/lib/roles";
-import { buildOriginWhere } from "@/lib/salons-filter";
+import { buildChannelWhere, buildOriginWhere } from "@/lib/salons-filter";
 import { LeadSource, Metier, SalonStatus, SalonType } from "@/generated/prisma/enums";
 
 export type ViewerScope = {
@@ -16,6 +16,7 @@ export type SalonFilters = {
   type?: string;
   gtm?: string; // A | B | C | CHAINE | HORS_CIBLE
   origin?: string; // website | website_pro | website_laura | website_callback | scrape | import | airtable
+  channel?: string; // ads | organic
   owner?: string; // userId or "none" (unassigned)
   arr?: string;
   source?: string; // legacy "SCRAPE" → salons converted from prospecting
@@ -62,8 +63,10 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
   const phoneTerm = q ? phoneSearchTerm(q) : null;
   const phoneMatchIds = phoneTerm ? await salonIdsMatchingPhone(phoneTerm) : [];
   const originClause = buildOriginWhere(f.origin);
+  const channelClause = buildChannelWhere(f.channel);
   const andClauses: import("@/generated/prisma/client").Prisma.SalonWhereInput[] = [];
   if (originClause) andClauses.push(originClause);
+  if (channelClause) andClauses.push(channelClause);
   if (q) {
     andClauses.push({
       OR: [

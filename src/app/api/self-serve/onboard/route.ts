@@ -22,6 +22,7 @@ import { z } from "zod";
 import { proPlanCodeSchema, proPlanTrialDays } from "@/lib/onboarding/pro-plan";
 import { prisma } from "@/lib/db";
 import { normalizeInstagramHandle } from "@/lib/instagram";
+import { attributionFieldShape, classifyAcquisition, mergeFirstTouchAttribution } from "@/lib/leads/attribution";
 import { slugify } from "@/lib/slugs";
 import type { OnboardingOverrides } from "@/lib/onboarding";
 import { deriveProProgress } from "@/lib/onboarding/pro-progress";
@@ -70,6 +71,7 @@ const BodySchema = z.object({
    * the allowlist explicit so notification links can never become an open
    * redirect if this service-to-service payload is malformed. */
   publicBaseUrl: z.enum(["https://glaura.ai", "https://staging-1.glaura.ai"]).optional(),
+  ...attributionFieldShape,
 }).superRefine((body, context) => {
   if (!body.email && !(body.identityChannel === "laura_demo" && body.targetUid)) {
     context.addIssue({ code: "custom", message: "email is required", path: ["email"] });
@@ -131,8 +133,17 @@ export async function POST(req: NextRequest) {
   const externalRef = isEnrich ? `self_serve:${body.targetUid}` : `self_serve_email:${(body.email ?? "").toLowerCase()}`;
   const existingSalon = await prisma.salon.findFirst({
     where: { externalRef },
-    select: { id: true },
+    select: {
+      id: true,
+      acquisitionChannel: true,
+      utmSource: true,
+      utmMedium: true,
+      utmCampaign: true,
+      adClickId: true,
+      referrer: true,
+    },
   });
+  const attributionPatch = mergeFirstTouchAttribution(existingSalon, classifyAcquisition(body));
 
   // Enrich: attach the catalog onto the portal-created account.
   // Create: the worker provisions the live account + sends the magic-link email.
@@ -177,6 +188,7 @@ export async function POST(req: NextRequest) {
               status: body.activationPreview ? "INTERESSE" : "SIGNE",
               accountStatusLabel: body.activationPreview ? "pro_preview" : "self_serve",
               ...(body.identityChannel === "laura_demo" ? { sourceLabel: LAURA_ESSAI_SOURCE } : {}),
+              ...attributionPatch,
             },
             select: { id: true },
           })
@@ -198,6 +210,7 @@ export async function POST(req: NextRequest) {
               status: body.activationPreview ? "INTERESSE" : "SIGNE",
               accountStatusLabel: body.activationPreview ? "pro_preview" : "self_serve",
               ...(body.identityChannel === "laura_demo" ? { sourceLabel: LAURA_ESSAI_SOURCE } : {}),
+              ...attributionPatch,
             },
             select: { id: true },
           })

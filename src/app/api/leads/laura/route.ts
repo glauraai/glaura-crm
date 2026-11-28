@@ -28,6 +28,7 @@ import {
   salonNameFor,
   sourceLabelFor,
 } from "@/lib/leads/laura-lead";
+import { classifyAcquisition, mergeFirstTouchAttribution } from "@/lib/leads/attribution";
 import { provisionLauraAccount } from "@/lib/leads/laura-provision";
 import { assignInboundRoundRobin } from "@/lib/pipeline/actions";
 
@@ -67,7 +68,19 @@ export async function POST(req: NextRequest) {
   const salonName = salonNameFor(body);
   const notes = notesFor(body);
 
-  const existing = await prisma.salon.findFirst({ where: { externalRef }, select: { id: true } });
+  const existing = await prisma.salon.findFirst({
+    where: { externalRef },
+    select: {
+      id: true,
+      acquisitionChannel: true,
+      utmSource: true,
+      utmMedium: true,
+      utmCampaign: true,
+      adClickId: true,
+      referrer: true,
+    },
+  });
+  const attributionPatch = mergeFirstTouchAttribution(existing, classifyAcquisition(body));
 
   const shared = {
     name: salonName,
@@ -83,6 +96,7 @@ export async function POST(req: NextRequest) {
     sourceLabel: sourceLabelFor(body),
     notes,
     lastContactedAt: null,
+    ...attributionPatch,
   };
 
   const salon = existing

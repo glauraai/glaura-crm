@@ -1,12 +1,19 @@
 import Link from "next/link";
 import { METIER_LABEL, METIER_ORDER, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
-import { GTM_FILTER_LABELS, isWebsiteOrigin, ORIGIN_LABELS, type SalonOriginKey } from "@/lib/salons-filter";
+import {
+  CHANNEL_FILTER_LABELS,
+  GTM_FILTER_LABELS,
+  isWebsiteOrigin,
+  ORIGIN_LABELS,
+  type AcquisitionChannelFilterKey,
+  type SalonOriginKey,
+} from "@/lib/salons-filter";
 import { cn } from "@/lib/utils";
 import type { Metier, SalonStatus } from "@/generated/prisma/enums";
 
 type Params = Record<string, string | undefined>;
 
-const FILTER_KEYS = ["origin", "source", "status", "gtm", "metier", "owner", "type", "q", "prio", "arr"] as const;
+const FILTER_KEYS = ["origin", "channel", "source", "status", "gtm", "metier", "owner", "type", "q", "prio", "arr"] as const;
 
 function buildHref(params: Params, updates: Record<string, string | undefined>): string {
   const next = new URLSearchParams();
@@ -81,7 +88,14 @@ export function PipelineFilters({
     activeBadges.push({
       key: "origin",
       label: `Provenance : ${ORIGIN_LABELS[activeOrigin as SalonOriginKey]}`,
-      clearHref: buildHref(params, { origin: undefined, source: undefined }),
+      clearHref: buildHref(params, { origin: undefined, channel: undefined, source: undefined }),
+    });
+  }
+  if (params.channel && params.channel in CHANNEL_FILTER_LABELS) {
+    activeBadges.push({
+      key: "channel",
+      label: `Canal : ${CHANNEL_FILTER_LABELS[params.channel as AcquisitionChannelFilterKey]}`,
+      clearHref: buildHref(params, { channel: undefined }),
     });
   }
   if (params.status && params.status in STATUS_LABEL) {
@@ -169,57 +183,83 @@ export function PipelineFilters({
 
       {/* 1. Provenance (Website leads: /pro, /laura, callbacks) */}
       <FilterRow label="Provenance" hint="D’où vient le lead">
-        <Chip active={!activeOrigin} href={buildHref(params, { origin: undefined, source: undefined })}>
+        <Chip active={!activeOrigin} href={buildHref(params, { origin: undefined, channel: undefined, source: undefined })}>
           Toutes
         </Chip>
         <Chip
           active={websiteActive}
           tone="website"
-          href={buildHref(params, { origin: websiteActive ? undefined : "website", source: undefined })}
+          href={buildHref(params, { origin: websiteActive ? undefined : "website", channel: websiteActive ? undefined : params.channel, source: undefined })}
         >
           Site web (/pro, /laura, rappel)
         </Chip>
         <Chip
           active={activeOrigin === "scrape"}
-          href={buildHref(params, { origin: activeOrigin === "scrape" ? undefined : "scrape", source: undefined })}
+          href={buildHref(params, { origin: activeOrigin === "scrape" ? undefined : "scrape", channel: undefined, source: undefined })}
         >
           Prospection
         </Chip>
         <Chip
           active={activeOrigin === "import"}
-          href={buildHref(params, { origin: activeOrigin === "import" ? undefined : "import", source: undefined })}
+          href={buildHref(params, { origin: activeOrigin === "import" ? undefined : "import", channel: undefined, source: undefined })}
         >
           Import CSV
         </Chip>
         <Chip
           active={activeOrigin === "airtable"}
-          href={buildHref(params, { origin: activeOrigin === "airtable" ? undefined : "airtable", source: undefined })}
+          href={buildHref(params, { origin: activeOrigin === "airtable" ? undefined : "airtable", channel: undefined, source: undefined })}
         >
           Airtable
         </Chip>
       </FilterRow>
 
-      {/* Sub-filter when Site web is active so user can drill into /pro, /laura, or callback */}
+      {/* Sub-filter when Site web is active so user can drill into /pro, /laura, callback, and Ads vs Organique */}
       {websiteActive && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-violet-50/70 px-3 py-2 sm:ml-35">
-          <span className="text-[11px] font-semibold text-violet-900">Affiner site web :</span>
-          {(
-            [
-              ["website", "Tous entrants site web"],
-              ["website_pro", "/pro (inscription & aperçu)"],
-              ["website_laura", "/laura (essai & rappel)"],
-              ["website_callback", "Demande de rappel"],
-            ] as const
-          ).map(([key, label]) => (
+        <div className="space-y-2 rounded-lg bg-violet-50/70 px-3 py-2 sm:ml-35">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-violet-900">Affiner site web :</span>
+            {(
+              [
+                ["website", "Tous entrants site web"],
+                ["website_pro", "/pro (inscription & aperçu)"],
+                ["website_laura", "/laura (essai & rappel)"],
+                ["website_callback", "Demande de rappel"],
+              ] as const
+            ).map(([key, label]) => (
+              <Chip
+                key={key}
+                active={activeOrigin === key}
+                tone="website"
+                href={buildHref(params, { origin: key, source: undefined })}
+              >
+                {label}
+              </Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-violet-200/70 pt-2">
+            <span className="text-[11px] font-semibold text-violet-900">Canal :</span>
             <Chip
-              key={key}
-              active={activeOrigin === key}
+              active={!params.channel}
               tone="website"
-              href={buildHref(params, { origin: key, source: undefined })}
+              href={buildHref(params, { channel: undefined })}
             >
-              {label}
+              Tous (Ads + Organique)
             </Chip>
-          ))}
+            <Chip
+              active={params.channel === "ads"}
+              tone="website"
+              href={toggleHref(params, "channel", "ads")}
+            >
+              Ads (payant)
+            </Chip>
+            <Chip
+              active={params.channel === "organic"}
+              tone="website"
+              href={toggleHref(params, "channel", "organic")}
+            >
+              Organique
+            </Chip>
+          </div>
         </div>
       )}
 
