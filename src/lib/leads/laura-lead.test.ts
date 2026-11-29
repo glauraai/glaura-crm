@@ -11,10 +11,18 @@ import {
 } from "./laura-lead";
 
 describe("lauraLeadSchema", () => {
-  it("requires the two fields a callback cannot happen without", () => {
-    expect(lauraLeadSchema.safeParse({ phone: "0612345678" }).success).toBe(false);
+  it("requires a phone or a booking link, and the name is optional", () => {
+    expect(lauraLeadSchema.safeParse({ phone: "0612345678" }).success).toBe(true);
+    expect(lauraLeadSchema.safeParse({ bookingLink: "https://velvetyparis.com" }).success).toBe(true);
     expect(lauraLeadSchema.safeParse({ name: "Camille" }).success).toBe(false);
+    expect(lauraLeadSchema.safeParse({ name: "Camille", phone: "  ", bookingLink: "" }).success).toBe(false);
     expect(lauraLeadSchema.safeParse({ name: "Camille", phone: "0612345678" }).success).toBe(true);
+  });
+
+  it("treats an empty name as absent and accepts null phone with a link", () => {
+    const parsed = lauraLeadSchema.parse({ name: "  ", phone: null, bookingLink: "https://a.fr" });
+    expect(parsed.name ?? null).toBeNull();
+    expect(parsed.phone ?? null).toBeNull();
   });
 
   it("accepts a lead with no booking link — it is optional on the form", () => {
@@ -82,6 +90,48 @@ describe("externalRefFor", () => {
     const b = externalRefFor({ airtableRecordId: null, phone: "0612345678" });
     expect(a).toBe(b);
     expect(a).toBe("laura_lead_phone:0612345678");
+  });
+});
+
+describe("externalRefFor (booking link)", () => {
+  it("keys on the normalized URL when there is no airtable id or phone", () => {
+    const a = externalRefFor({ airtableRecordId: null, phone: null, bookingLink: "http://velvetyparis.com" });
+    const b = externalRefFor({ airtableRecordId: null, phone: null, bookingLink: "https://www.VelvetyParis.com/?x=1#h" });
+    const c = externalRefFor({ airtableRecordId: null, phone: null, bookingLink: "https://www.velvetyparis.com/" });
+    expect(a).toBe("laura_lead_url:velvetyparis.com");
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+  });
+
+  it("keeps the path, minus the trailing slash, and falls back for junk", () => {
+    expect(
+      externalRefFor({ airtableRecordId: null, phone: null, bookingLink: "https://www.planity.com/studio-x/" }),
+    ).toBe("laura_lead_url:planity.com/studio-x");
+    expect(externalRefFor({ airtableRecordId: null, phone: null, bookingLink: " Not A Url " })).toBe(
+      "laura_lead_url:not a url",
+    );
+  });
+});
+
+describe("laura_essai source", () => {
+  it("uses the exact label sales filter on", () => {
+    expect(sourceLabelFor({ source: "laura_essai" })).toBe("laura_essai");
+  });
+
+  it("opens the notes with the demo-request line", () => {
+    expect(
+      notesFor({ source: "laura_essai", utmSource: null, utmMedium: null, utmCampaign: null }).split("\n")[0],
+    ).toBe("Demande d'essai Laura depuis /laura.");
+  });
+});
+
+describe("salonNameFor fallbacks", () => {
+  it("falls back to the booking host, then to a generic label", () => {
+    expect(salonNameFor({ salon: null, name: null, bookingLink: "https://www.velvetyparis.com/x" })).toBe(
+      "velvetyparis.com",
+    );
+    expect(salonNameFor({ salon: null, name: null, bookingLink: null })).toBe("Lead Laura");
+    expect(salonNameFor({ salon: null, name: "Camille", bookingLink: "https://a.fr" })).toBe("Camille");
   });
 });
 

@@ -12,10 +12,10 @@ import type { $Enums } from "@/generated/prisma/client";
 type BookingTool = $Enums.BookingTool;
 
 export const lauraLeadSchema = z.object({
-  /** Contact person. The form requires it. */
-  name: z.string().trim().min(1).max(120),
-  /** The form requires it — this is a callback request. */
-  phone: z.string().trim().min(1).max(40),
+  /** Contact person. Optional: a demo request may carry only a booking link. */
+  name: z.string().trim().max(120).optional().nullable().transform((v) => v || null),
+  /** Callback number. Optional when a booking link identifies the salon. */
+  phone: z.string().trim().max(40).optional().nullable().transform((v) => v || null),
   email: z.string().email().max(190).optional().nullable(),
   /** Handle, @handle or a pasted profile URL — normalized to a bare handle, so
    *  the length cap has to leave room for a URL rather than reject the lead. */
@@ -38,6 +38,10 @@ export const lauraLeadSchema = z.object({
    *  strangers. Defaults to false so a caller that forgets it gets the safe
    *  behaviour rather than the dangerous one. */
   phoneVerified: z.boolean().optional().default(false),
+}).superRefine((lead, ctx) => {
+  if (!lead.phone && !lead.bookingLink?.trim()) {
+    ctx.addIssue({ code: "custom", path: ["phone"], message: "phone or bookingLink is required" });
+  }
 });
 
 export type LauraLead = z.infer<typeof lauraLeadSchema>;
@@ -62,23 +66,46 @@ export function detectBookingTool(url: string | null | undefined): BookingTool {
   return "SITE";
 }
 
-/** Idempotency key. The Airtable record id when we have one, so the two
- *  systems point at the same lead; otherwise the phone the salon asked to be
- *  called on, which is the one field the form always requires. */
-export function externalRefFor(lead: Pick<LauraLead, "airtableRecordId" | "phone">): string {
-  return lead.airtableRecordId
-    ? `laura_lead:${lead.airtableRecordId}`
-    : `laura_lead_phone:${lead.phone.replace(/\s+/g, "")}`;
+/** Stable key for a booking URL: host without www, path without trailing
+ *  slash, no scheme/query/hash. Unparseable input is trimmed and lowercased. */
+function normalizeBookingLink(link: string): string {
+  const raw = link.trim();
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (!url.hostname.includes(".")) throw new Error("not a host");
+    return `${url.hostname.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return raw.toLowerCase();
+  }
 }
 
-/** The salon's own name when given, else the contact's — a Salon row needs one. */
-export function salonNameFor(lead: Pick<LauraLead, "salon" | "name">): string {
-  return lead.salon?.trim() || lead.name;
+/** Idempotency key. The Airtable record id when we have one, so the two
+ *  systems point at the same lead; otherwise the phone, else the booking URL. */
+export function externalRefFor(
+  lead: Pick<LauraLead, "airtableRecordId" | "phone" | "bookingLink">,
+): string {
+  if (lead.airtableRecordId) return `laura_lead:${lead.airtableRecordId}`;
+  if (lead.phone) return `laura_lead_phone:${lead.phone.replace(/\s+/g, "")}`;
+  return `laura_lead_url:${normalizeBookingLink(lead.bookingLink ?? "")}`;
+}
+
+/** The salon's own name when given, else the contact's, else the booking host. */
+export function salonNameFor(lead: Pick<LauraLead, "salon" | "name" | "bookingLink">): string {
+  const named = lead.salon?.trim() || lead.name;
+  if (named) return named;
+  try {
+    const host = new URL(lead.bookingLink ?? "").hostname.replace(/^www\./i, "");
+    if (host) return host;
+  } catch {
+    // fall through
+  }
+  return "Lead Laura";
 }
 
 /** Which website form the lead came from, shown on the salon card. */
 export function sourceLabelFor(lead: Pick<LauraLead, "source">): string {
   const source = lead.source?.trim() ?? "";
+  if (source === "laura_essai") return "laura_essai";
   if (source === "pro-signup") return "Page /pro/creer-ma-page";
   if (source === "compte-en-24h") return "Page /compte-en-24h";
   if (source.startsWith("pro-callback:")) return `Rappel ${source.slice("pro-callback:".length) || "/pro"}`;
@@ -92,7 +119,9 @@ export function notesFor(
   const utm = [lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean);
   const page = sourceLabelFor(lead).replace(/^(Page|Rappel) /, "");
   return [
-    `Demande de rappel depuis ${page}.`,
+    lead.source?.trim() === "laura_essai"
+      ? "Demande d'essai Laura depuis /laura."
+      : `Demande de rappel depuis ${page}.`,
     lead.source ? `Source : ${lead.source}` : null,
     utm.length ? `UTM : ${utm.join(" / ")}` : null,
   ]
