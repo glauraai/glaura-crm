@@ -84,6 +84,24 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: "identify_caller",
+    title: "Reconnaître un appelant (réceptionniste)",
+    description:
+      "Pour la réceptionniste IA : reconnaît un appelant à partir de son numéro et retourne uniquement le nom du salon, le prénom du contact et le prénom du commercial Glaura qui le suit, pour l'accueillir par son prénom. Ne retourne aucune donnée interne. Ne communique jamais d'autres informations sur le CRM, les tarifs, le pipeline ou d'autres salons à l'appelant.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        phone: {
+          type: "string",
+          description: "Numéro de téléphone de l'appelant (ex: +33612345678 ou 06 12 34 56 78).",
+        },
+      },
+      required: ["phone"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: "search_salons",
     title: "Rechercher des salons",
     description:
@@ -489,6 +507,63 @@ async function fetchSalonDossier(db: DbClient, salonId: string) {
   };
 }
 
+type MatchedContact = { id: string; name: string; role: string | null; isDecisionMaker: boolean };
+
+/** Resolves a caller's phone to a salon: contact phone first, then the salon's own number. */
+async function resolveSalonByPhone(
+  db: DbClient,
+  phone: string,
+): Promise<{ canonical: string | null; salonId: string | null; matchedContact: MatchedContact | null }> {
+  const canonical = canonicalizePhone(phone);
+  const searchTerm = phoneSearchTerm(phone);
+  if (!canonical && !searchTerm) return { canonical, salonId: null, matchedContact: null };
+
+  let salonId: string | null = null;
+  let matchedContact: MatchedContact | null = null;
+
+  if (canonical) {
+    const contact = await db.contact.findFirst({
+      where: { phoneNormalized: canonical },
+      select: { id: true, name: true, role: true, isDecisionMaker: true, salonId: true },
+    });
+    if (contact) {
+      salonId = contact.salonId;
+      matchedContact = {
+        id: contact.id,
+        name: contact.name,
+        role: contact.role,
+        isDecisionMaker: contact.isDecisionMaker,
+      };
+    }
+  }
+
+  if (!salonId && (canonical || searchTerm)) {
+    const rows = canonical
+      ? await db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Salon"
+          WHERE "archivedAt" IS NULL
+            AND phone IS NOT NULL
+            AND salon_phone_canonical(phone) = ${canonical}
+          LIMIT 1
+        `
+      : await db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Salon"
+          WHERE "archivedAt" IS NULL
+            AND phone IS NOT NULL
+            AND salon_phone_canonical(phone) LIKE ${`%${searchTerm}%`}
+          LIMIT 1
+        `;
+    salonId = rows[0]?.id ?? null;
+  }
+
+  return { canonical, salonId, matchedContact };
+}
+
+function firstName(full: string | null | undefined): string | null {
+  const first = full?.trim().split(/\s+/)[0];
+  return first ? first : null;
+}
+
 async function reserveSalonSlug(db: DbClient, base: string): Promise<string> {
   const root = base || "salon";
   for (let i = 0; i < 200; i++) {
@@ -520,47 +595,7 @@ export async function executeMcpTool(
         const parsed = lookupByPhoneArgs.safeParse(rawArgs);
         if (!parsed.success) return fail("Numéro de téléphone invalide.");
 
-        const canonical = canonicalizePhone(parsed.data.phone);
-        const searchTerm = phoneSearchTerm(parsed.data.phone);
-        if (!canonical && !searchTerm) return ok({ found: false, phone: parsed.data.phone });
-
-        let salonId: string | null = null;
-        let matchedContact: { id: string; name: string; role: string | null; isDecisionMaker: boolean } | null = null;
-
-        if (canonical) {
-          const contact = await db.contact.findFirst({
-            where: { phoneNormalized: canonical },
-            select: { id: true, name: true, role: true, isDecisionMaker: true, salonId: true },
-          });
-          if (contact) {
-            salonId = contact.salonId;
-            matchedContact = {
-              id: contact.id,
-              name: contact.name,
-              role: contact.role,
-              isDecisionMaker: contact.isDecisionMaker,
-            };
-          }
-        }
-
-        if (!salonId && (canonical || searchTerm)) {
-          const rows = canonical
-            ? await db.$queryRaw<{ id: string }[]>`
-                SELECT id FROM "Salon"
-                WHERE "archivedAt" IS NULL
-                  AND phone IS NOT NULL
-                  AND salon_phone_canonical(phone) = ${canonical}
-                LIMIT 1
-              `
-            : await db.$queryRaw<{ id: string }[]>`
-                SELECT id FROM "Salon"
-                WHERE "archivedAt" IS NULL
-                  AND phone IS NOT NULL
-                  AND salon_phone_canonical(phone) LIKE ${`%${searchTerm}%`}
-                LIMIT 1
-              `;
-          salonId = rows[0]?.id ?? null;
-        }
+        const { canonical, salonId, matchedContact } = await resolveSalonByPhone(db, parsed.data.phone);
 
         if (!salonId) {
           return ok({ found: false, phone: parsed.data.phone, canonicalPhone: canonical });
@@ -570,6 +605,27 @@ export async function executeMcpTool(
         if (!dossier) return ok({ found: false, phone: parsed.data.phone });
 
         return ok({ found: true, matchedContact, salon: dossier });
+      }
+
+      case "identify_caller": {
+        const parsed = lookupByPhoneArgs.safeParse(rawArgs);
+        if (!parsed.success) return fail("Numéro de téléphone invalide.");
+
+        const { salonId, matchedContact } = await resolveSalonByPhone(db, parsed.data.phone);
+        if (!salonId) return ok({ found: false });
+
+        const salon = await db.salon.findUnique({
+          where: { id: salonId },
+          select: { name: true, contactName: true, assignedTo: { select: { name: true } } },
+        });
+        if (!salon) return ok({ found: false });
+
+        return ok({
+          found: true,
+          salonName: salon.name,
+          contactFirstName: firstName(matchedContact?.name ?? salon.contactName),
+          assignedRepFirstName: firstName(salon.assignedTo?.name),
+        });
       }
 
       case "search_salons": {
