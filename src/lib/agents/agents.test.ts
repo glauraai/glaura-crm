@@ -11,11 +11,13 @@ import {
 
 describe("Allo (withallo.com) webhook & ECHO agent", () => {
   it("verifies Allo HMAC-SHA256 webhook signatures and rejects tampered payloads", () => {
-    const secret = "whsec_test_secret_123";
+    // Standard Webhooks: the whsec_ secret is a base64-encoded HMAC key.
+    const key = Buffer.from("test_secret_key_material_123");
+    const secret = `whsec_${key.toString("base64")}`;
     const ts = String(Math.floor(Date.now() / 1000));
     const id = "msg_01";
     const body = JSON.stringify({ topic: "call.completed", data: { id: "cll_1" } });
-    const sig = createHmac("sha256", secret).update(`${id}.${ts}.${body}`).digest("base64");
+    const sig = createHmac("sha256", key).update(`${id}.${ts}.${body}`).digest("base64");
 
     expect(verifyAlloSignature({ rawBody: body, signature: `v1,${sig}`, timestamp: ts, webhookId: id, secret })).toBe(true);
     expect(verifyAlloSignature({ rawBody: body + "x", signature: `v1,${sig}`, timestamp: ts, webhookId: id, secret })).toBe(false);

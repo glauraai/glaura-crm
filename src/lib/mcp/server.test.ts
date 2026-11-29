@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PROTOCOL_VERSION,
+  executeMcpTool,
   handleMcpPayload,
   isMcpAuthorized,
   MCP_TOOLS,
@@ -188,5 +189,60 @@ describe("MCP CRM tools execution", () => {
       (res.body as { result: { content: Array<{ text: string }> } }).result.content[0].text,
     );
     expect(content).toMatchObject({ ok: true, suggestionId: "sug_1", status: "PENDING", kind: "STAGE_CHANGE" });
+  });
+});
+
+describe("identify_caller", () => {
+  function mockDb(opts: {
+    contact?: { id: string; name: string; role: string | null; isDecisionMaker: boolean; salonId: string } | null;
+    salonRows?: { id: string }[];
+    salon?: { name: string; contactName: string | null; assignedTo: { name: string | null; email: string } | null } | null;
+  }) {
+    return {
+      contact: { findFirst: vi.fn().mockResolvedValue(opts.contact ?? null) },
+      $queryRaw: vi.fn().mockResolvedValue(opts.salonRows ?? []),
+      salon: { findUnique: vi.fn().mockResolvedValue(opts.salon ?? null) },
+    } as unknown as Parameters<typeof executeMcpTool>[2];
+  }
+
+  const parse = (res: { content: Array<{ text: string }> }) => JSON.parse(res.content[0].text);
+
+  it("is exposed as a read-only tool", () => {
+    const tool = MCP_TOOLS.find((t) => t.name === "identify_caller");
+    expect(tool?.annotations.readOnlyHint).toBe(true);
+  });
+
+  it("returns only salon name and first names for a known contact", async () => {
+    const db = mockDb({
+      contact: { id: "c1", name: "Sophie Martin", role: "Gérante", isDecisionMaker: true, salonId: "s1" },
+      salon: { name: "Emma Beauty", contactName: "Autre Nom", assignedTo: { name: "Marc Dupont", email: "marc@glaura.ai" } },
+    });
+    const body = parse(await executeMcpTool("identify_caller", { phone: "06 12 34 56 78" }, db));
+    expect(body).toEqual({
+      found: true,
+      salonName: "Emma Beauty",
+      contactFirstName: "Sophie",
+      assignedRepFirstName: "Marc",
+    });
+  });
+
+  it("falls back to the salon phone and salon contactName, and never leaks other fields", async () => {
+    const db = mockDb({
+      salonRows: [{ id: "s2" }],
+      salon: { name: "Studio Lila", contactName: "Nadia K.", assignedTo: null },
+    });
+    const body = parse(await executeMcpTool("identify_caller", { phone: "+33145678901" }, db));
+    expect(body).toEqual({ found: true, salonName: "Studio Lila", contactFirstName: "Nadia", assignedRepFirstName: null });
+    expect(Object.keys(body).sort()).toEqual(["assignedRepFirstName", "contactFirstName", "found", "salonName"]);
+  });
+
+  it("returns found:false for an unknown number without echoing CRM data", async () => {
+    const body = parse(await executeMcpTool("identify_caller", { phone: "0699999999" }, mockDb({})));
+    expect(body).toEqual({ found: false });
+  });
+
+  it("rejects missing phone", async () => {
+    const res = await executeMcpTool("identify_caller", {}, mockDb({}));
+    expect(res.isError).toBe(true);
   });
 });
