@@ -84,9 +84,9 @@ export async function POST(req: NextRequest) {
 
   const shared = {
     name: salonName,
-    contactName: body.name,
+    contactName: body.name ?? undefined,
     contactEmail: body.email ?? undefined,
-    phone: body.phone,
+    phone: body.phone ?? undefined,
     instagram: body.instagram ?? undefined,
     bookingUrl: body.bookingLink ?? undefined,
     bookingTool: detectBookingTool(body.bookingLink),
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
   // a callback a commercial can work — it just cannot mint an account for
   // someone else's salon or mail an address its author does not own. The site
   // calls this endpoint twice: once on submit, once after the code checks out.
-  if (!body.phoneVerified) {
+  if (!body.phoneVerified || !body.phone) {
     return NextResponse.json({
       ok: true,
       salonId: salon.id,
@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
   // access by hand.
   const account = await provisionLauraAccount({
     bookingUrl: body.bookingLink,
-    contactName: body.name,
+    contactName: body.name ?? salonName,
     email: body.email ?? "",
     instagram: body.instagram,
     phone: body.phone,
