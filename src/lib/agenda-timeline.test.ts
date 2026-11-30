@@ -4,7 +4,9 @@ import {
   decideCalendarSources,
   isPrivateEvent,
   meetingAnchorId,
+  parseAgendaView,
   positionItems,
+  timelineDays,
 } from "./agenda-timeline";
 import { parisTime } from "./availability";
 import type { CalendarEvent, DashboardMeeting } from "./calendar-sync";
@@ -124,5 +126,26 @@ describe("positionItems", () => {
     expect(out[1].title).toBe("X");
     expect(out[1].label).toBe("14h00–15h00");
     expect(out[1].href).toBe("#a");
+  });
+});
+
+describe("parseAgendaView", () => {
+  it("defaults to day, week only for 'semaine'", () => {
+    expect(parseAgendaView(undefined)).toBe("jour");
+    expect(parseAgendaView("x")).toBe("jour");
+    expect(parseAgendaView("semaine")).toBe("semaine");
+  });
+});
+
+describe("timelineDays", () => {
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03"];
+  it("single selected day in day view", () => {
+    expect(timelineDays({ team: false, view: "jour", days, selectedDay: "2026-12-02" })).toEqual(["2026-12-02"]);
+  });
+  it("all working days in week view", () => {
+    expect(timelineDays({ team: false, view: "semaine", days, selectedDay: "2026-12-02" })).toEqual(days);
+  });
+  it("team view always uses the selected day", () => {
+    expect(timelineDays({ team: true, view: "semaine", days, selectedDay: "2026-12-02" })).toEqual(["2026-12-02"]);
   });
 });

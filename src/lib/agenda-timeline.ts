@@ -8,6 +8,18 @@ import type { ActivityType } from "@/generated/prisma/enums";
 export type TimelineItem = Interval & { title?: string; href?: string };
 export type PositionedItem = { left: number; width: number; label: string; title?: string; href?: string };
 
+export type AgendaView = "jour" | "semaine";
+
+/** `vue=semaine` selects the week view; anything else is the day view. */
+export function parseAgendaView(vue: string | undefined): AgendaView {
+  return vue === "semaine" ? "semaine" : "jour";
+}
+
+/** Days shown on the timeline (also the Google fetch range): the week only for a single person in week view. */
+export function timelineDays(input: { team: boolean; view: AgendaView; days: string[]; selectedDay: string }): string[] {
+  return !input.team && input.view === "semaine" ? input.days : [input.selectedDay];
+}
+
 const MASKED_TITLE = "Occupé";
 
 export function isPrivateEvent(ev: Pick<CalendarEvent, "visibility">): boolean {

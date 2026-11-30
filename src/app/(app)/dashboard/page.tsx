@@ -162,17 +162,28 @@ export default async function DashboardPage({
           day={sp.dispo}
           ownerFilter={ownerParam}
           periodFilter={sp.period}
+          view={sp.vue}
           hrefForDay={(day) => {
             const qs = new URLSearchParams();
             if (ownerParam) qs.set("owner", ownerParam);
             if (sp.period) qs.set("period", sp.period);
+            if (sp.vue === "semaine") qs.set("vue", "semaine");
             qs.set("dispo", day);
+            return `/dashboard?${qs}`;
+          }}
+          hrefForView={(view) => {
+            const qs = new URLSearchParams();
+            if (ownerParam) qs.set("owner", ownerParam);
+            if (sp.period) qs.set("period", sp.period);
+            if (sp.dispo) qs.set("dispo", sp.dispo);
+            if (view === "semaine") qs.set("vue", "semaine");
             return `/dashboard?${qs}`;
           }}
           hrefForOwner={(userId) => {
             const qs = new URLSearchParams({ owner: userId });
             if (sp.period) qs.set("period", sp.period);
             if (sp.dispo) qs.set("dispo", sp.dispo);
+            if (sp.vue === "semaine") qs.set("vue", "semaine");
             return `/dashboard?${qs}`;
           }}
         />
