@@ -3,6 +3,7 @@ import { activeDailyPriorityDateFilter } from "@/lib/dailyPriority";
 import { phoneSearchTerm } from "@/lib/phone";
 import { isManagerOrAdmin } from "@/lib/roles";
 import { buildChannelWhere, buildOriginWhere } from "@/lib/salons-filter";
+import { buildRecentSalonItems, RECENT_SALONS_LIMIT } from "@/lib/recent-salons";
 import { LeadSource, Metier, SalonStatus, SalonType } from "@/generated/prisma/enums";
 
 export type ViewerScope = {
@@ -124,6 +125,17 @@ export async function getSalons(f: SalonFilters, viewer: ViewerScope) {
 }
 export async function getSalonCount(f: SalonFilters, viewer: ViewerScope) {
   return prisma.salon.count({ where: await salonWhere(f, viewer) });
+}
+
+export async function getRecentlyViewedSalons(viewer: ViewerScope, f: SalonFilters = {}) {
+  const ownerId = scopedOwnerId({ scope: f.scope }, viewer);
+  const rows = await prisma.salonView.findMany({
+    where: { userId: viewer.id, salon: { archivedAt: null, ...(ownerId ? { assignedToId: ownerId } : {}) } },
+    orderBy: { viewedAt: "desc" },
+    take: RECENT_SALONS_LIMIT,
+    select: { viewedAt: true, salon: { select: { id: true, name: true, status: true, archivedAt: true, assignedTo: { select: { name: true, email: true } } } } },
+  });
+  return buildRecentSalonItems(rows);
 }
 
 export type SalonListItem = Awaited<ReturnType<typeof getSalons>>[number];

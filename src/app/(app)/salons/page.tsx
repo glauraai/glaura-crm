@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { LeadProvenance } from "@/components/LeadProvenance";
 import { isAdmin, isManagerOrAdmin, requireMember } from "@/lib/access";
-import { STATUS_LABEL } from "@/lib/labels";
+import { STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { frenchDate } from "@/lib/crm-format";
-import { getSalonCount, getSalonOwners, getSalons } from "@/lib/salons";
+import { getRecentlyViewedSalons, getSalonCount, getSalonOwners, getSalons } from "@/lib/salons";
+import { shouldShowRecentStrip } from "@/lib/recent-salons";
+import { timeAgo } from "@/lib/utils";
 import { gtmPriorityBadgeStyle } from "@/lib/gtm/scoring";
 import { formatRevenueEur } from "@/lib/prospection/ai-score";
 import { SalonCard } from "@/components/SalonCard";
@@ -22,7 +24,7 @@ export default async function SalonsPage({
   const canDelete = isAdmin(viewer);
   const isReadOnlyBrowse = !canManage && sp.scope === "all";
   const filterParams = canManage ? sp : { ...sp, owner: isReadOnlyBrowse ? sp.owner : undefined };
-  const [salons, owners, total] = await Promise.all([getSalons(filterParams, viewer), canManage || isReadOnlyBrowse ? getSalonOwners() : Promise.resolve([]), getSalonCount(filterParams, viewer)]);
+  const [salons, owners, total, recent] = await Promise.all([getSalons(filterParams, viewer), canManage || isReadOnlyBrowse ? getSalonOwners() : Promise.resolve([]), getSalonCount(filterParams, viewer), sp.q?.trim() ? Promise.resolve([]) : getRecentlyViewedSalons(viewer, { scope: sp.scope })]);
   const page = Math.max(1, Math.min(100000, Number.parseInt(sp.page ?? "", 10) || 1));
   const href = (updates: Record<string, string>) => { const qs = new URLSearchParams(); for (const [key, value] of Object.entries(sp)) if (value) qs.set(key, value); for (const [key, value] of Object.entries(updates)) qs.set(key, value); return `/salons?${qs}`; };
   const currentListQs = new URLSearchParams();
@@ -77,6 +79,21 @@ export default async function SalonsPage({
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
           Mode lecture seule : vous pouvez consulter les fiches et transcriptions de vos collègues pour vous inspirer, sans modifier leurs comptes.
         </p>
+      )}
+      {shouldShowRecentStrip(recent.length, sp.q) && (
+        <section className="mb-4" aria-label="Consultés récemment">
+          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Consultés récemment</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {recent.map((r) => (
+              <Link key={r.id} href={detailHref(r.id)} className="rounded-2xl border border-slate-200 bg-white p-3 hover:border-rose-300">
+                <p className="truncate text-sm font-semibold text-slate-900">{r.name}</p>
+                <span className={`mt-1.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
+                <p className="mt-1.5 truncate text-xs text-slate-500">{r.ownerName}</p>
+                <p className="text-[11px] text-slate-400">{timeAgo(r.viewedAt)}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
       {salons.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">

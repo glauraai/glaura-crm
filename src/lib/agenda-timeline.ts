@@ -15,9 +15,10 @@ export function parseAgendaView(vue: string | undefined): AgendaView {
   return vue === "semaine" ? "semaine" : "jour";
 }
 
-/** Days shown on the timeline (also the Google fetch range): the week only for a single person in week view. */
+/** Days shown on the timeline: the week for a single person in week view, none in day view (cards only), the selected day per member in team view. */
 export function timelineDays(input: { team: boolean; view: AgendaView; days: string[]; selectedDay: string }): string[] {
-  return !input.team && input.view === "semaine" ? input.days : [input.selectedDay];
+  if (input.team) return [input.selectedDay];
+  return input.view === "semaine" ? input.days : [];
 }
 
 const MASKED_TITLE = "Occupé";

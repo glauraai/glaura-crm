@@ -139,8 +139,8 @@ describe("parseAgendaView", () => {
 
 describe("timelineDays", () => {
   const days = ["2026-12-01", "2026-12-02", "2026-12-03"];
-  it("single selected day in day view", () => {
-    expect(timelineDays({ team: false, view: "jour", days, selectedDay: "2026-12-02" })).toEqual(["2026-12-02"]);
+  it("no timeline for a single person in day view", () => {
+    expect(timelineDays({ team: false, view: "jour", days, selectedDay: "2026-12-02" })).toEqual([]);
   });
   it("all working days in week view", () => {
     expect(timelineDays({ team: false, view: "semaine", days, selectedDay: "2026-12-02" })).toEqual(days);

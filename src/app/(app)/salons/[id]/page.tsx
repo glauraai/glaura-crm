@@ -2,6 +2,8 @@ import { LEAD_TEMPERATURE_LABEL } from "@/lib/labels";
 import Link from "next/link";
 import { LeadProvenance } from "@/components/LeadProvenance";
 import { notFound } from "next/navigation";
+import { auth } from "@/auth";
+import { shouldRecordView } from "@/lib/recent-salons";
 import { isAdmin, isManagerOrAdmin, requireMember } from "@/lib/access";
 import { frenchDate } from "@/lib/crm-format";
 import { AutoRefresh } from "@/components/AutoRefresh";
@@ -82,6 +84,7 @@ export default async function SalonDetailPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const authSession = await auth();
   const session = { user: await requireMember() };
   const me = session?.user;
   const canManage = isManagerOrAdmin(me);
@@ -100,6 +103,11 @@ export default async function SalonDetailPage({
   ]);
   const mySender = repSender(myAccount);
   if (!salon) notFound();
+  if (shouldRecordView(authSession)) {
+    prisma.salonView
+      .upsert({ where: { userId_salonId: { userId: me.id, salonId: salon.id } }, update: { viewedAt: new Date() }, create: { userId: me.id, salonId: salon.id } })
+      .catch((err) => console.error("salonView upsert failed", err));
+  }
   const backHref = safeSalonsBackHref(sp.back);
   const canEdit = canEditSalon(me, salon);
   const growth = computeThreeMonthAudienceGrowth(salon.socialSnapshots);
