@@ -1,4 +1,5 @@
 import { DAY_END_HOUR, DAY_START_HOUR, parisTime, timeLabel } from "@/lib/availability";
+import { isPrivateEvent } from "@/lib/agenda-timeline";
 import { canonicalizePhone } from "@/lib/phone";
 import { ACTIVITY_LABEL, BOOKING_LABEL } from "@/lib/labels";
 import type { ActivityType, BookingTool, SalonStatus } from "@/generated/prisma/enums";
@@ -246,7 +247,7 @@ export function mergeCalendarAndCrmMeetings(input: {
   for (const entry of input.calendarEntries) {
     for (const ev of entry.events) {
       syncedCalendarIds.add(ev.id);
-      const isPrivate = ev.visibility === "private" || ev.visibility === "confidential";
+      const isPrivate = isPrivateEvent(ev);
       if (isPrivate && entry.maskPrivate) {
         out.push({
           key: `gcal:${entry.ownerEmail}:${ev.id}`,
