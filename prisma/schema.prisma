@@ -249,6 +249,7 @@ model User {
   sentInstagramMessages   InstagramMessage[]   @relation("InstagramSender")
   callEvaluations         CallEvaluation[]
   objectionRecords        ObjectionRecord[]
+  salonViews              SalonView[]
 }
 
 model Salon {
@@ -347,6 +348,7 @@ model Salon {
   socialSnapshots  SocialSnapshot[]
   callEvaluations  CallEvaluation[]
   objectionRecords ObjectionRecord[]
+  views            SalonView[]
 
   @@index([status])
   @@index([metier])
@@ -1203,4 +1205,17 @@ model ImpersonationLog {
   endedAt   DateTime?
 
   @@index([adminId, startedAt])
+}
+
+// Per-user "recently viewed" salons (one row per user+salon, viewedAt bumped on each visit).
+model SalonView {
+  id       String   @id @default(cuid())
+  userId   String
+  salonId  String
+  viewedAt DateTime @default(now())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  salon    Salon    @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, salonId])
+  @@index([userId, viewedAt])
 }
