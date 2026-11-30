@@ -14,6 +14,7 @@ import {
   type MatchableSalon,
 } from "@/lib/calendar-sync";
 import { ACTIVITY_LABEL, STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
+import { buildDayItems, decideCalendarSources, meetingAnchorId } from "@/lib/agenda-timeline";
 import { AvailabilityRows } from "@/components/AvailabilityRows";
 import { cn } from "@/lib/utils";
 import type { ActivityType } from "@/generated/prisma/enums";
@@ -49,6 +50,7 @@ export async function AvailabilityPanel({
   ownerFilter,
   periodFilter,
   hrefForDay,
+  hrefForOwner,
 }: {
   viewerEmail?: string | null;
   viewerIsAdmin?: boolean;
@@ -58,6 +60,7 @@ export async function AvailabilityPanel({
   ownerFilter?: string;
   periodFilter?: string;
   hrefForDay: (day: string) => string;
+  hrefForOwner?: (userId: string) => string;
 }) {
   const now = new Date();
   const today = parisDay(now);
@@ -135,6 +138,7 @@ export async function AvailabilityPanel({
   let eventsMap = new Map<string, EventsResult>();
   let busyMap = new Map<string, BusyResult>();
   let needsEventsScope = false;
+  let hasEvents = false;
 
   if (calConfigured && memberEmails.length > 0) {
     const timelineStart = team ? dayStart : parisTime(days[0], 0);
@@ -143,15 +147,17 @@ export async function AvailabilityPanel({
     const fetchEnd = timelineEnd > dayEnd ? timelineEnd : dayEnd;
 
     eventsMap = await getCalendarEvents(memberEmails, fetchStart, fetchEnd);
-    needsEventsScope = [...eventsMap.values()].some((r) => "error" in r && r.error === "events_scope_required");
+    const sources = decideCalendarSources(eventsMap, memberEmails);
+    needsEventsScope = sources.needsEventsScope;
+    hasEvents = sources.hasEvents;
 
-    if (needsEventsScope) {
-      busyMap = await getBusySlots(memberEmails, timelineStart, timelineEnd);
-    } else {
-      for (const [email, res] of eventsMap) {
-        const b = toBusyFromEvents(res);
-        if (b) busyMap.set(email, b);
-      }
+    // Free/busy only for members whose events fetch failed; everyone else keeps full details.
+    if (sources.busyEmails.length > 0) {
+      busyMap = await getBusySlots(sources.busyEmails, timelineStart, timelineEnd);
+    }
+    for (const [email, res] of eventsMap) {
+      const b = toBusyFromEvents(res);
+      if (b && !("error" in b)) busyMap.set(email, b);
     }
   }
 
@@ -204,9 +210,9 @@ export async function AvailabilityPanel({
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            {calConfigured && !needsEventsScope
+            {calConfigured && hasEvents
               ? "Synchronisation bidirectionnelle Google Agenda + RDV CRM avec fiches salons et liens Google Meet."
-              : calConfigured && needsEventsScope
+              : calConfigured
                 ? "Créneaux Google Agenda (libre/occupé) + RDV planifiés dans le CRM."
                 : "RDV planifiés dans le CRM — connectez Google Agenda pour la synchronisation bidirectionnelle."}
           </p>
@@ -262,25 +268,36 @@ export async function AvailabilityPanel({
       {/* Visual 8h-20h availability timeline */}
       {calConfigured && members.length > 0 && (
         <div>
-          {team ? (
-            <AvailabilityRows
-              rows={members.map((m) => ({
-                key: m.email,
-                label: m.name ?? m.email,
-                day: selectedDay,
-                result: busyMap.get(m.email.trim().toLowerCase()),
-              }))}
-            />
-          ) : (
-            <AvailabilityRows
-              rows={days.map((d) => ({
-                key: d,
-                label: dayLabel(d, today),
+          <AvailabilityRows
+            rows={(team ? members.map((m) => ({ m, d: selectedDay })) : days.map((d) => ({ m: members[0], d }))).map(({ m, d }) => {
+              const emailKey = m.email.trim().toLowerCase();
+              const res = eventsMap.get(emailKey);
+              const hasOwnEvents = Boolean(res && "events" in res);
+              const anonymousBusy = hasOwnEvents ? [] : (() => {
+                const b = busyMap.get(emailKey);
+                return b && "busy" in b ? b.busy.map((x) => ({ start: x.start, end: x.end })) : [];
+              })();
+              const items = [
+                ...buildDayItems({
+                  day: d,
+                  selectedDay,
+                  ownerEmail: m.email,
+                  isSelf: emailKey === viewerLower,
+                  events: res && "events" in res ? res.events : [],
+                  meetings,
+                }),
+                ...anonymousBusy,
+              ];
+              return {
+                key: team ? m.email : d,
+                label: team ? (m.name ?? m.email) : dayLabel(d, today),
                 day: d,
-                result: busyMap.get(members[0].email.trim().toLowerCase()),
-              }))}
-            />
-          )}
+                result: busyMap.get(emailKey),
+                items,
+                href: team && m.id && hrefForOwner ? hrefForOwner(m.id) : undefined,
+              };
+            })}
+          />
         </div>
       )}
 
@@ -318,7 +335,7 @@ function MeetingCard({ meeting, showOwner }: { meeting: DashboardMeeting; showOw
     : null;
 
   return (
-    <article className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <article id={meetingAnchorId(meeting.key)} className="flex scroll-mt-4 flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">

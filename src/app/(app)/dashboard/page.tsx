@@ -169,6 +169,12 @@ export default async function DashboardPage({
             qs.set("dispo", day);
             return `/dashboard?${qs}`;
           }}
+          hrefForOwner={(userId) => {
+            const qs = new URLSearchParams({ owner: userId });
+            if (sp.period) qs.set("period", sp.period);
+            if (sp.dispo) qs.set("dispo", sp.dispo);
+            return `/dashboard?${qs}`;
+          }}
         />
       </Suspense>
       <h2 className="mb-3 text-lg font-semibold text-slate-900">Vue d’ensemble des salons</h2>
