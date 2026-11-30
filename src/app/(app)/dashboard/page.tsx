@@ -184,7 +184,7 @@ export default async function DashboardPage({
             if (sp.period) qs.set("period", sp.period);
             if (sp.dispo) qs.set("dispo", sp.dispo);
             if (sp.vue === "semaine") qs.set("vue", "semaine");
-            return `/dashboard?${qs}`;
+            return `/dashboard?${qs}#agenda`;
           }}
         />
       </Suspense>

@@ -140,15 +140,15 @@ export async function AvailabilityPanel({
 
   const salons: MatchableSalon[] = matchableSalonsRaw;
 
+  const rangeDays = timelineDays({ team: Boolean(team), view: agendaView, days, selectedDay });
   let eventsMap = new Map<string, EventsResult>();
   let busyMap = new Map<string, BusyResult>();
   let needsEventsScope = false;
   let hasEvents = false;
 
   if (calConfigured && memberEmails.length > 0) {
-    const rangeDays = timelineDays({ team: Boolean(team), view: agendaView, days, selectedDay });
-    const timelineStart = parisTime(rangeDays[0], 0);
-    const timelineEnd = parisTime(rangeDays[rangeDays.length - 1], 24);
+    const timelineStart = rangeDays.length ? parisTime(rangeDays[0], 0) : dayStart;
+    const timelineEnd = rangeDays.length ? parisTime(rangeDays[rangeDays.length - 1], 24) : dayEnd;
     const fetchStart = timelineStart < dayStart ? timelineStart : dayStart;
     const fetchEnd = timelineEnd > dayEnd ? timelineEnd : dayEnd;
 
@@ -158,7 +158,7 @@ export async function AvailabilityPanel({
     hasEvents = sources.hasEvents;
 
     // Free/busy only for members whose events fetch failed; everyone else keeps full details.
-    if (sources.busyEmails.length > 0) {
+    if (rangeDays.length > 0 && sources.busyEmails.length > 0) {
       busyMap = await getBusySlots(sources.busyEmails, timelineStart, timelineEnd);
     }
     for (const [email, res] of eventsMap) {
@@ -206,7 +206,7 @@ export async function AvailabilityPanel({
   const selectedLabel = dayLabel(selectedDay, today);
 
   return (
-    <section className={cn(card, "mb-6 space-y-5")}>
+    <section id="agenda" className={cn(card, "mb-6 scroll-mt-4 space-y-5")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -230,6 +230,7 @@ export async function AvailabilityPanel({
               <Link
                 key={d}
                 href={hrefForDay(d)}
+                scroll={false}
                 aria-current={d === selectedDay ? "date" : undefined}
                 className={cn(
                   "rounded-full px-3 py-1 text-xs font-medium",
@@ -249,6 +250,7 @@ export async function AvailabilityPanel({
                 <Link
                   key={v}
                   href={hrefForView(v)}
+                  scroll={false}
                   aria-current={v === agendaView ? "true" : undefined}
                   className={cn(
                     "rounded-full px-3 py-1 text-xs font-medium",
@@ -263,7 +265,7 @@ export async function AvailabilityPanel({
             </nav>
           )}
 
-          <form method="GET" action="/dashboard" className="flex items-center gap-1.5">
+          <form method="GET" action="/dashboard#agenda" className="flex items-center gap-1.5">
             {ownerFilter && <input type="hidden" name="owner" value={ownerFilter} />}
             {periodFilter && <input type="hidden" name="period" value={periodFilter} />}
             {agendaView === "semaine" && <input type="hidden" name="vue" value="semaine" />}
@@ -293,10 +295,10 @@ export async function AvailabilityPanel({
       )}
 
       {/* Visual 8h-20h availability timeline */}
-      {calConfigured && members.length > 0 && (
+      {calConfigured && members.length > 0 && rangeDays.length > 0 && (
         <div>
           <AvailabilityRows
-            rows={(team ? members.map((m) => ({ m, d: selectedDay })) : timelineDays({ team: false, view: agendaView, days, selectedDay }).map((d) => ({ m: members[0], d }))).map(({ m, d }) => {
+            rows={(team ? members.map((m) => ({ m, d: selectedDay })) : rangeDays.map((d) => ({ m: members[0], d }))).map(({ m, d }) => {
               const emailKey = m.email.trim().toLowerCase();
               const res = eventsMap.get(emailKey);
               const hasOwnEvents = Boolean(res && "events" in res);
