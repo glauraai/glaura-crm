@@ -1,7 +1,9 @@
-import NextAuth from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
+import { VIEW_AS_COOKIE, canImpersonate, getViewAsSecret, verifyViewAs } from "@/lib/impersonation";
 
 const ALLOWED_GOOGLE_EMAILS = new Set(
   (process.env.ALLOWED_GOOGLE_EMAILS ?? "a.ribeiro@glaura.fr")
@@ -86,7 +88,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.id = token.uid as string;
         session.user.role = token.role as string;
       }
+      if (token.role === "ADMIN") await applyViewAs(session, token.uid as string);
       return session;
     },
   },
 });
+
+// Admin read-only "view as": swap the session identity for the target, keep the real admin in `impersonator`.
+async function applyViewAs(session: Session, adminId: string) {
+  const secret = getViewAsSecret();
+  if (!secret) return;
+  let raw: string | undefined;
+  try {
+    raw = (await cookies()).get(VIEW_AS_COOKIE)?.value;
+  } catch {
+    return; // outside a request scope
+  }
+  const payload = verifyViewAs(raw, secret);
+  if (!payload) return;
+  const target = await prisma.user.findUnique({ where: { id: payload.targetId }, select: { id: true, email: true, name: true, image: true, role: true, active: true } });
+  if (!target || !canImpersonate({ id: adminId, role: "ADMIN" }, target)) return;
+  session.impersonator = { id: adminId, email: session.user.email, name: session.user.name };
+  session.user.id = target.id;
+  session.user.email = target.email;
+  session.user.name = target.name;
+  session.user.image = target.image;
+  session.user.role = target.role;
+}

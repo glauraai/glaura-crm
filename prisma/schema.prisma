@@ -1193,3 +1193,14 @@ model CrmAutomationConfig {
   updatedById           String?
   updatedAt             DateTime @updatedAt
 }
+
+// Audit trail for admin "Voir en tant que" sessions (read-only impersonation).
+model ImpersonationLog {
+  id        String    @id @default(cuid())
+  adminId   String
+  targetId  String
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  @@index([adminId, startedAt])
+}
