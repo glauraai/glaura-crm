@@ -12,11 +12,16 @@
  * goglow-firebase/functions/helpers/uploadSalonImages.js but on the EU bucket
  * the apps migrated to (user_media_storage.dart).
  *
- * Returns public `https://storage.googleapis.com/<bucket>/<path>` URLs, which
- * cdnImageUrl maps to `https://images.glaura.ai/<path>`.
+ * Returns `https://images.glaura.ai/<path>` URLs. The bucket is private: a
+ * direct `storage.googleapis.com/<bucket>/<path>` link answers 403, so the
+ * portal, emails and marketing cards could not show it. images.glaura.ai is the
+ * CDN that reads the bucket; the apps and the website render it as-is.
  */
 
-import { getMediaBucket, MEDIA_BUCKET } from "@/lib/firebase-admin";
+import { getMediaBucket } from "@/lib/firebase-admin";
+
+/** Public CDN in front of the EU media bucket (same as the portal's imageCdnUrl). */
+const IMAGE_CDN = "https://images.glaura.ai";
 
 /** Cap on how many gallery images we re-host per salon. */
 const MAX_IMAGES = 12;
@@ -58,12 +63,11 @@ async function fetchImage(url: string): Promise<Buffer | null> {
 
 /**
  * Downloads one image (forcing JPEG for Cloudinary) and uploads it to the EU
- * media bucket. Returns the public `storage.googleapis.com` URL (the app
- * rewrites it to images.glaura.ai via cdnImageUrl) or null on failure.
+ * media bucket. Returns its images.glaura.ai URL, or null on failure.
  *
- * The bucket uses uniform bucket-level access, so per-object `makePublic()` is
- * rejected — public read is granted at the bucket level (and served through the
- * images.glaura.ai CDN), exactly as the apps' own uploads rely on.
+ * The bucket uses uniform bucket-level access and is NOT publicly readable, so
+ * per-object `makePublic()` is rejected and direct GCS links 403; files are
+ * served through the images.glaura.ai CDN only.
  */
 async function hostOne(url: string, storagePath: string): Promise<string | null> {
   const buf = await fetchImage(isCloudinary(url) ? forceJpg(url) : url);
@@ -74,7 +78,7 @@ async function hostOne(url: string, storagePath: string): Promise<string | null>
     contentType: "image/jpeg",
     metadata: { metadata: { originalUrl: url, uploadedBy: "crm-onboarding" } },
   });
-  return `https://storage.googleapis.com/${MEDIA_BUCKET}/${storagePath}`;
+  return `${IMAGE_CDN}/${storagePath}`;
 }
 
 /**
