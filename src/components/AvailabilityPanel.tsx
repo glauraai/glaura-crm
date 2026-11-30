@@ -14,7 +14,7 @@ import {
   type MatchableSalon,
 } from "@/lib/calendar-sync";
 import { ACTIVITY_LABEL, STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
-import { buildDayItems, decideCalendarSources, meetingAnchorId } from "@/lib/agenda-timeline";
+import { buildDayItems, decideCalendarSources, meetingAnchorId, parseAgendaView, timelineDays, type AgendaView } from "@/lib/agenda-timeline";
 import { AvailabilityRows } from "@/components/AvailabilityRows";
 import { cn } from "@/lib/utils";
 import type { ActivityType } from "@/generated/prisma/enums";
@@ -49,7 +49,9 @@ export async function AvailabilityPanel({
   day,
   ownerFilter,
   periodFilter,
+  view,
   hrefForDay,
+  hrefForView,
   hrefForOwner,
 }: {
   viewerEmail?: string | null;
@@ -59,12 +61,15 @@ export async function AvailabilityPanel({
   day?: string;
   ownerFilter?: string;
   periodFilter?: string;
+  view?: string;
   hrefForDay: (day: string) => string;
+  hrefForView?: (view: AgendaView) => string;
   hrefForOwner?: (userId: string) => string;
 }) {
   const now = new Date();
   const today = parisDay(now);
   const days = workingDays(now, DAYS);
+  const agendaView = parseAgendaView(view);
   const selectedDay = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : today;
   const dayStart = parisTime(selectedDay, 0);
   const dayEnd = parisTime(selectedDay, 24);
@@ -141,8 +146,9 @@ export async function AvailabilityPanel({
   let hasEvents = false;
 
   if (calConfigured && memberEmails.length > 0) {
-    const timelineStart = team ? dayStart : parisTime(days[0], 0);
-    const timelineEnd = team ? dayEnd : parisTime(days[days.length - 1], 24);
+    const rangeDays = timelineDays({ team: Boolean(team), view: agendaView, days, selectedDay });
+    const timelineStart = parisTime(rangeDays[0], 0);
+    const timelineEnd = parisTime(rangeDays[rangeDays.length - 1], 24);
     const fetchStart = timelineStart < dayStart ? timelineStart : dayStart;
     const fetchEnd = timelineEnd > dayEnd ? timelineEnd : dayEnd;
 
@@ -237,9 +243,30 @@ export async function AvailabilityPanel({
             ))}
           </nav>
 
+          {!team && hrefForView && (
+            <nav aria-label="Mode d’affichage" className="flex gap-1.5">
+              {(["jour", "semaine"] as const).map((v) => (
+                <Link
+                  key={v}
+                  href={hrefForView(v)}
+                  aria-current={v === agendaView ? "true" : undefined}
+                  className={cn(
+                    "rounded-full px-3 py-1 text-xs font-medium",
+                    v === agendaView
+                      ? "bg-slate-950 text-white"
+                      : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50",
+                  )}
+                >
+                  {v === "jour" ? "Jour" : "Semaine"}
+                </Link>
+              ))}
+            </nav>
+          )}
+
           <form method="GET" action="/dashboard" className="flex items-center gap-1.5">
             {ownerFilter && <input type="hidden" name="owner" value={ownerFilter} />}
             {periodFilter && <input type="hidden" name="period" value={periodFilter} />}
+            {agendaView === "semaine" && <input type="hidden" name="vue" value="semaine" />}
             <input
               type="date"
               name="dispo"
@@ -269,7 +296,7 @@ export async function AvailabilityPanel({
       {calConfigured && members.length > 0 && (
         <div>
           <AvailabilityRows
-            rows={(team ? members.map((m) => ({ m, d: selectedDay })) : days.map((d) => ({ m: members[0], d }))).map(({ m, d }) => {
+            rows={(team ? members.map((m) => ({ m, d: selectedDay })) : timelineDays({ team: false, view: agendaView, days, selectedDay }).map((d) => ({ m: members[0], d }))).map(({ m, d }) => {
               const emailKey = m.email.trim().toLowerCase();
               const res = eventsMap.get(emailKey);
               const hasOwnEvents = Boolean(res && "events" in res);
