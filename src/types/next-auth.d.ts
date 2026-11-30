@@ -9,6 +9,8 @@ declare module "next-auth" {
       email?: string | null;
       image?: string | null;
     };
+    /** Set when an admin is viewing the CRM as another member (read-only). */
+    impersonator?: { id: string; email?: string | null; name?: string | null };
   }
 }
 
