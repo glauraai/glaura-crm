@@ -16,6 +16,7 @@ import {
 import { ACTIVITY_LABEL, STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { buildDayItems, decideCalendarSources, meetingAnchorId, parseAgendaView, timelineDays, type AgendaView } from "@/lib/agenda-timeline";
 import { AvailabilityRows } from "@/components/AvailabilityRows";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { cn } from "@/lib/utils";
 import type { ActivityType } from "@/generated/prisma/enums";
 
@@ -477,6 +478,13 @@ function MeetingCard({ meeting, showOwner }: { meeting: DashboardMeeting; showOw
             >
               Rejoindre Google Meet
             </a>
+          )}
+          {meeting.meetUrl && (
+            <CopyLinkButton
+              url={meeting.meetUrl}
+              label={`${meeting.meetUrl.replace(/^https?:\/\//, "")} ⧉`}
+              className="rounded-lg bg-white px-2.5 py-1 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+            />
           )}
           {meeting.calendarUrl && (
             <a
