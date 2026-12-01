@@ -812,8 +812,8 @@ export async function createDisabledSalonAccount(
     }
   }
 
-  // Acuity pages carry no salon name — fall back to the CRM salon name hint.
-  const name = extract.salon.name?.trim() || hints?.salonName?.trim();
+  // Acuity pages carry no salon name (the extractor returns "(unknown)") — fall back to the CRM hint.
+  const name = usableSalonName(extract.salon.name, hints?.salonName);
   if (!name) {
     return failure({
       ownerId: null,
@@ -904,7 +904,7 @@ export async function createDisabledSalonAccount(
   // (f) userProfile write.
   try {
     const searchNameList = buildSearchNameList(name, slug, base);
-    const profile = buildUserProfile(extract, {
+    const profile = buildUserProfile({ ...extract, salon: { ...extract.salon, name } }, {
       uid,
       email,
       companyUserName: slug,

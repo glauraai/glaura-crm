@@ -665,9 +665,10 @@ function parseGeneric($: CheerioAPI): TrimmedSalonData {
 // Acuity ships its whole catalogue as an inline `"appointmentTypes"` JSON blob
 // in the page HTML (plain-fetchable — read from the raw html, not the cheerio
 // tree, whose scripts are stripped by trimHtmlForExtraction). Services and
-// gallery images are deterministic; the salon NAME and HOURS are NOT on the
-// page (name comes from the CRM salon, hours live in an on-page image), so we
-// leave name empty (create-account falls back to the CRM hint) and hours blank.
+// gallery images are deterministic, and the inline `"calendars"` JSON (keyed by
+// location) gives staff names and the address. The salon NAME and HOURS are NOT
+// on the page (name comes from the CRM salon, hours live in an on-page image),
+// so we leave name empty (create-account falls back to the CRM hint) and hours blank.
 
 type AcuityAppointmentType = {
   name?: string;
@@ -707,6 +708,33 @@ function parseAcuityAppointmentTypes(html: string): Record<string, AcuityAppoint
   return slice ? safeJsonParse<Record<string, AcuityAppointmentType[]>>(slice) ?? {} : {};
 }
 
+type AcuityCalendar = { id?: string | number; name?: string };
+
+/** Parse the inline `"calendars"` JSON object (location -> calendars) from raw Acuity HTML. */
+function parseAcuityCalendars(html: string): Record<string, AcuityCalendar[]> {
+  const keyAt = html.indexOf('"calendars"');
+  if (keyAt < 0) return {};
+  const objStart = html.indexOf("{", keyAt);
+  const slice = objStart < 0 ? null : sliceBalancedObject(html, objStart);
+  return slice ? safeJsonParse<Record<string, AcuityCalendar[]>>(slice) ?? {} : {};
+}
+
+/** Staff names (every real calendar, deduped) and the first non-empty location. */
+function acuityStaffAndAddress(html: string): { staff: string[]; address: string | null } {
+  const staff = new Set<string>();
+  let address: string | null = null;
+  for (const [location, calendars] of Object.entries(parseAcuityCalendars(html))) {
+    const loc = location.replace(/\s+/g, " ").trim();
+    if (!loc || !Array.isArray(calendars)) continue;
+    address ??= loc;
+    for (const c of calendars) {
+      const name = typeof c.name === "string" ? c.name.trim() : "";
+      if (name && c.id !== "any") staff.add(name);
+    }
+  }
+  return { staff: [...staff], address };
+}
+
 /** Acuity salon photos: CDN uploads embedded in the page (prefer JPEG over PNG). */
 function scrapeAcuityImages(html: string): string[] {
   const unescaped = html.replace(/\\\//g, "/");
@@ -738,15 +766,16 @@ function parseAcuity(html: string): TrimmedSalonData {
       });
     }
   }
+  const { staff, address } = acuityStaffAndAddress(html);
   return {
     name: "", // not on the page — create-account falls back to the CRM salon name
-    address: null,
+    address,
     phone: null,
     bio: null,
     images: scrapeAcuityImages(html),
     hoursLines: [], // Acuity salons put hours in an on-page image, not the DOM
     services,
-    staff: [],
+    staff,
     reviews: [],
   };
 }
@@ -1156,7 +1185,9 @@ export async function extractSalon(
       : await callExtraction(client, buildUserPrompt(renderTrimmedText(data, sourceType), sourceType, url, hints));
 
   // Reviews come from the page itself, never from the model's output.
-  const parsed = { ...stripPlaceholderSubcategories(output as SalonExtract), reviews: data.reviews };
+  const base = { ...stripPlaceholderSubcategories(output as SalonExtract), reviews: data.reviews };
+  // Acuity staff come from the page's calendars JSON, authoritative over the model.
+  const parsed = sourceType === "acuity" && data.staff.length > 0 ? { ...base, staff: data.staff } : base;
   return sourceType === "planity" ? mergePlanityOptions(parsed, html) : parsed;
 }
 
