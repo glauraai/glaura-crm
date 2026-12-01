@@ -1,6 +1,6 @@
 import { sleep } from "@/lib/prospection/http";
 import { getDb } from "@/lib/firebase-admin";
-import { fetchRecentReels, igGraphConfig, type Reel } from "@/lib/onboarding/reels/ig-reels";
+import { enrichFromRecent, fetchRecentReels, igGraphConfig, type Reel } from "@/lib/onboarding/reels/ig-reels";
 import { selectServiceReels } from "@/lib/onboarding/reels/select";
 import { openReelResolver, verifyMp4Url, type Mp4Check, type ResolveMethod } from "@/lib/onboarding/reels/resolve";
 import { seedOnboardingVideos, type SeedReel, type SeedResult } from "@/lib/onboarding/reels/seed";
@@ -161,9 +161,20 @@ async function collectReels(
   log: Logger,
 ): Promise<{ handle: string; reels: Reel[] }> {
   if (opts.permalinks && opts.permalinks.length > 0) {
-    const reels = opts.permalinks.slice(0, limit).map(reelFromPermalink);
-    log(`${reels.length} reel(s) fournis explicitement (Business Discovery ignoré)`);
-    return { handle: opts.handle ? normalizeHandle(opts.handle) : "(permalinks)", reels };
+    const given = opts.permalinks.slice(0, limit).map(reelFromPermalink);
+    const handle = opts.handle ? normalizeHandle(opts.handle) : null;
+    const config = handle ? igGraphConfig() : null;
+    let reels = given;
+    if (handle && config) {
+      try {
+        reels = enrichFromRecent(given, await fetchRecentReels(handle, config));
+      } catch (error) {
+        log(`légendes/miniatures Graph indisponibles : ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const enriched = reels.filter((r) => r.thumbnailUrl).length;
+    log(`${reels.length} reel(s) fournis explicitement (${enriched} complété(s) via Graph)`);
+    return { handle: handle ?? "(permalinks)", reels };
   }
 
   if (!opts.handle) throw new Error("handle requis (ou fournis des permalinks).");

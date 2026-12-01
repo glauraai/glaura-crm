@@ -32,13 +32,16 @@ export async function fetchLiveAccountStats(uid: string | null | undefined): Pro
     const count = async (query: FirebaseFirestore.Query) => (await query.count().get()).data().count;
     const services = db.collection("services").where("ownerId", "==", uid);
     // `isDeleted != true` would drop docs that never had the field, so subtract instead.
-    const [serviceTotal, serviceDeleted, agentCount, videoCount] = await Promise.all([
+    const videos = db.collection("videos").where("uid", "==", uid);
+    // Published = what the public page shows (`isLive !== false`): subtract the hidden ones.
+    const [serviceTotal, serviceDeleted, agentCount, videoTotal, videoHidden] = await Promise.all([
       count(services),
       count(services.where("isDeleted", "==", true)),
       count(db.collection("agents").where("ownerId", "==", uid)),
-      count(db.collection("videos").where("uid", "==", uid)),
+      count(videos),
+      count(videos.where("isLive", "==", false)),
     ]);
-    return { serviceCount: serviceTotal - serviceDeleted, agentCount, videoCount };
+    return { serviceCount: serviceTotal - serviceDeleted, agentCount, videoCount: videoTotal - videoHidden };
   } catch (error) {
     console.error("fetchLiveAccountStats failed", error);
     return null;
