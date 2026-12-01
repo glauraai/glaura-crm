@@ -26,6 +26,7 @@ import { wasRepaired } from "@/lib/onboarding/placeholder";
 import { canRevealOnboardingPassword, prepareAccountBlocker } from "@/lib/onboarding-access";
 import { fetchCompanyUserName, onboardingPreviewValues } from "@/lib/onboarding/salon-credentials";
 import { salonPageUrl } from "@/lib/onboarding/welcome-email";
+import { cardStats, fetchLiveAccountStats } from "@/lib/onboarding/live-account-stats";
 import { REELS_EVENT_TYPES, reelsStatus } from "@/lib/onboarding/reels/status";
 import {
   ACTIVITY_LABEL,
@@ -151,7 +152,9 @@ export default async function SalonDetailPage({
     : null;
   // The public page renders even while the account is disabled — the team
   // previews it before the demo.
-  const salonSlug = await fetchCompanyUserName(credentialJob?.accountUid ?? latestJob?.accountUid);
+  const accountUid = salon.providerId ?? credentialJob?.accountUid ?? latestJob?.accountUid;
+  const [salonSlug, liveStats] = await Promise.all([fetchCompanyUserName(accountUid), fetchLiveAccountStats(accountUid)]);
+  const stats = cardStats(liveStats, latestJob ?? null);
   const reels = latestJob
     ? reelsStatus(await prisma.onboardingJobEvent.findFirst({
         where: { jobId: latestJob.id, type: { in: [...REELS_EVENT_TYPES] } },
@@ -432,10 +435,8 @@ export default async function SalonDetailPage({
                 {latestJob.status === "DONE" && wasRepaired(latestJob.warnings) && (
                   <div className="mt-1 text-xs font-medium text-emerald-700">✓ Compte existant complété avec la page de réservation</div>
                 )}
-                {latestJob.serviceCount != null && (
-                  <div className="mt-1 text-xs font-medium text-slate-500">{latestJob.serviceCount} services · {latestJob.agentCount ?? 0} agents</div>
-                )}
-                {reels && (
+                {stats.text && <div className="mt-1 text-xs font-medium text-slate-500">{stats.text}</div>}
+                {reels && stats.showReels && (
                   <div
                     className={cn(
                       "mt-1 text-xs font-medium",
