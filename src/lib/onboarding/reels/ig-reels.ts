@@ -84,5 +84,20 @@ export async function fetchRecentReels(
     );
 }
 
+const shortcode = (permalink: string) => permalink.match(/\/(?:reel|reels|p|tv)\/([^/?#]+)/i)?.[1] ?? null;
+
+/**
+ * Explicit permalinks carry no caption or cover. Fill them from the salon's
+ * Business Discovery reels (matched by shortcode) so the seed gets a thumbnail
+ * and the service matcher gets a caption; unlisted reels stay as given.
+ */
+export function enrichFromRecent(reels: readonly Reel[], recent: readonly Reel[]): Reel[] {
+  const byCode = new Map(recent.map((r) => [shortcode(r.permalink), r]));
+  return reels.map((reel) => {
+    const match = byCode.get(shortcode(reel.permalink));
+    return match ? { ...match, permalink: reel.permalink } : reel;
+  });
+}
+
 export { igGraphConfig };
 export type { IgGraphConfig };
