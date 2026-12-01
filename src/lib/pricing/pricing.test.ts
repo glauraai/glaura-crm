@@ -35,6 +35,17 @@ describe("Glaura subscription pricing & payment calculator", () => {
     expect(res.freeWebsiteIncluded).toBe(true);
   });
 
+  it("prices Essentiel V3 at 29,80 EUR HT/month and derives annual amounts", () => {
+    const essentiel = GLAURA_PLANS.find((p) => p.code === "essentiel_v3");
+    expect(essentiel?.monthlyHtCents).toBe(2980);
+    const base = { planCode: "essentiel_v3", lauraChannels: null, syncIncluded: false, discountPercent: 0 };
+    expect(calculateOfferPricing({ ...base, cadence: "MONTHLY" }).todayHtCents).toBe(2980);
+    expect(calculateOfferPricing({ ...base, cadence: "ANNUAL_1X" }).todayHtCents).toBe(29800);
+    const x3 = calculateOfferPricing({ ...base, cadence: "ANNUAL_3X" });
+    expect(x3.annualTotalHtCents).toBe(32780);
+    expect(x3.todayHtCents).toBe(10927);
+  });
+
   it("maps Solo 39 EUR to solo_pro_v3, not legacy premium_v3", () => {
     const solo = GLAURA_PLANS.find((p) => p.code === "salon_solo");
     expect(solo?.monthlyHtCents).toBe(3900);

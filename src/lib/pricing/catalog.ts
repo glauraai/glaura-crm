@@ -15,7 +15,7 @@ export const GLAURA_PLANS: readonly GlauraPlanSpec[] = [
     code: "essentiel_v3",
     stripeV3Code: "essentiel_v3",
     name: "Indépendante (Essentiel)",
-    monthlyHtCents: 1490,
+    monthlyHtCents: 2980,
     targetSegment: "Indépendante / auto-entrepreneure",
     freeWebsiteOnAnnual: false,
     highlights: ["Agenda en ligne & page salon", "Réservation depuis les vidéos", "0 % commission sur vos clientes"],
