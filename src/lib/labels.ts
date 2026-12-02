@@ -63,6 +63,7 @@ export const BOOKING_LABEL: Record<BookingTool, string> = {
   BOOKSY: "Booksy",
   FRESHA: "Fresha",
   SITE: "Site web",
+  OTHER: "Autre",
   NONE: "—",
 };
 

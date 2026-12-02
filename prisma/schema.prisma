@@ -53,6 +53,7 @@ enum BookingTool {
   BOOKSY
   FRESHA
   SITE
+  OTHER
   NONE
 }
 
