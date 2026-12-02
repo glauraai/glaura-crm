@@ -132,13 +132,34 @@ export function resolveDepartment(input: FitScoreInput): string | null {
 
 type BookingBand = { points: number; detail: string };
 
+// Sales decision (2026-12-02): salons already taking bookings through a tool are
+// prioritised over salons with none — they already book online, so moving them to
+// Glaura is a switch, not a new habit. Every tool scores the same. Note the signed
+// history does not favour Treatwell (1 of 70 signed): revisit after a month of data.
+const BOOKING_TOOL_POINTS = 10;
+const NO_BOOKING_TOOL_POINTS = 0;
+
+const BOOKING_TOOL_LABEL: Record<string, string> = {
+  PLANITY: "Planity",
+  TREATWELL: "Treatwell",
+  FRESHA: "Fresha",
+  BOOKSY: "Booksy",
+  ACUITY: "Acuity",
+  SITE: "Site propre",
+  OTHER: "Autre outil",
+};
+
 function bookingBand(input: FitScoreInput): BookingBand {
   const tool = (input.bookingTool ?? "").toUpperCase();
-  if (tool === "ACUITY" || tool === "SITE") return { points: 10, detail: tool === "ACUITY" ? "Acuity" : "Site propre" };
-  if (tool === "PLANITY" || input.hasPlanity) return { points: 7, detail: "Planity" };
-  if (tool === "FRESHA" || tool === "BOOKSY" || input.hasOtherBookingTool) return { points: 5, detail: "Fresha / Booksy" };
-  if (tool === "TREATWELL" || input.hasTreatwell) return { points: 2, detail: "Treatwell seul" };
-  return { points: 7, detail: "Aucun outil détecté" };
+  const detected = [
+    BOOKING_TOOL_LABEL[tool],
+    input.hasPlanity ? "Planity" : null,
+    input.hasTreatwell ? "Treatwell" : null,
+    input.hasOtherBookingTool ? "Fresha / Booksy" : null,
+  ].filter((d): d is string => Boolean(d));
+  const unique = [...new Set(detected)];
+  if (unique.length === 0) return { points: NO_BOOKING_TOOL_POINTS, detail: "Aucun outil détecté" };
+  return { points: BOOKING_TOOL_POINTS, detail: unique.join(" + ") };
 }
 
 // Benchmark Dec 2026 (Google Places, 24 signed vs 82 unsigned salons matched): signed
