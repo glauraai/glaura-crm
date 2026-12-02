@@ -77,6 +77,25 @@ function distinctiveTokens(name: string): string[] {
   return tokens.filter((t) => t.length >= 3 && !GENERIC_TOKENS.has(t) && !/^\d+$/.test(t));
 }
 
+// Instagram-style handles are one word ("Sbglowindustry", "hairbys75008") while
+// Google splits it ("Sb Glow Industry"). Squash both to letters only, with repeated
+// letters collapsed ("Meiibeauty" = "MeïBeauty"), and accept only an exact match.
+const MIN_SQUASHED_LENGTH = 6;
+
+function squashName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
+function isSameSquashedName(a: string, b: string): boolean {
+  const sa = squashName(a);
+  return sa.length >= MIN_SQUASHED_LENGTH && sa === squashName(b);
+}
+
 // Google returns a plausible-looking business for almost any query, so a
 // returned place is not yet a match — this is what stops a neighbouring
 // business being recorded as the salon's profile.
@@ -94,6 +113,7 @@ function distinctiveTokens(name: string): string[] {
 // bad data in front of a rep.
 export function isPlausibleMatch(prospectName: string, placeName: string): boolean {
   if (!normalizeName(prospectName) || !normalizeName(placeName)) return false;
+  if (isSameSquashedName(prospectName, placeName)) return true;
 
   const prospectTokens = distinctiveTokens(prospectName);
   const placeTokens = new Set(distinctiveTokens(placeName));
