@@ -7,6 +7,7 @@
  * Usage: npm run fit:dry-run
  */
 import { loadEnvConfig } from "@next/env";
+import { salonGoogleInputs } from "@/lib/gtm/salon-google";
 
 loadEnvConfig(process.cwd());
 
@@ -75,8 +76,7 @@ async function main() {
         hasPlanity: Boolean(s.prospect?.planityUrl) || notes.hasPlanityHint || Boolean(bd.hasPlanity),
         hasTreatwell: Boolean(s.prospect?.treatwellUrl) || notes.hasTreatwellHint || Boolean(bd.hasTreatwell),
         hasOtherBookingTool: ["BOOKSY", "FRESHA"].includes(s.bookingTool) || notes.hasOtherToolHint || Boolean(bd.hasOtherTool),
-        googleRating: s.prospect?.googleRating ?? s.rating ?? null,
-        googleReviewCount: s.prospect?.googleReviewCount ?? null,
+        ...salonGoogleInputs(s.prospect, s.rating, bd),
         bookingReviewCount: s.prospect && s.prospect.reviewCount > 0 ? s.prospect.reviewCount : null,
         videosPerWeek,
         postsVideos: videosPerWeek != null ? videosPerWeek > 0 : Boolean(notes.tiktokHandle),
