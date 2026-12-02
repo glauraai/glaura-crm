@@ -15,7 +15,8 @@ import {
   mapStageToSalonStatus,
   nextRoundRobinUserId,
 } from "./stages";
-import { scoreAccountGtm1Bis } from "@/lib/gtm/scoring";
+import { FIT_SCORE_VERSION, scoreSalonFit } from "@/lib/gtm/fit-score";
+import { canClaimProspect } from "./claim-gate";
 import {
   DEFAULT_PLAN_RULES,
   calculateDealCommissionBase,
@@ -257,6 +258,9 @@ export async function claimProspectToPortfolio(fd: FormData) {
         include: { tournee: true },
       });
       if (!prospect) throw new Error("Prospect introuvable.");
+      if (!canClaimProspect(user, prospect)) {
+        throw new Error("Seuls les comptes Priorité A ou B peuvent être pris en portefeuille.");
+      }
       if (prospect.assignedToId && prospect.assignedToId !== user.id) {
         throw new Error("Ce compte appartient déjà à un autre commercial.");
       }
@@ -277,7 +281,10 @@ export async function claimProspectToPortfolio(fd: FormData) {
       const salonId = await convertProspectInTx(tx, refreshed, user.id);
       if (salonId) {
         createdSalonId = salonId;
-        const gtm = scoreAccountGtm1Bis({
+        const gtm = scoreSalonFit({
+          name: refreshed.name,
+          metiers: refreshed.metiers,
+          aiSpecialty: refreshed.aiSpecialty,
           isChainOrFranchise: refreshed.aiOwnership === "chain_or_franchise",
           instagramHandle: refreshed.instagram,
           igStatus: refreshed.igStatus,
@@ -285,8 +292,9 @@ export async function claimProspectToPortfolio(fd: FormData) {
           hasTreatwell: Boolean(refreshed.treatwellUrl) || refreshed.source === "TREATWELL",
           hasOtherBookingTool: refreshed.source === "BOOKSY" || refreshed.source === "FRESHA",
           instagramFollowers: refreshed.instagramFollowers,
-          googleRating: refreshed.googleRating ?? refreshed.rating,
-          googleReviewCount: refreshed.googleReviewCount ?? refreshed.reviewCount,
+          googleRating: refreshed.googleRating ?? null,
+          googleReviewCount: refreshed.googleReviewCount ?? null,
+          bookingReviewCount: refreshed.reviewCount > 0 ? refreshed.reviewCount : null,
           postalCode: refreshed.postalCode,
           zone: refreshed.zone,
           address: refreshed.address,
@@ -302,7 +310,10 @@ export async function claimProspectToPortfolio(fd: FormData) {
             gtmPriority: gtm.priority,
             gtmAngle: gtm.angle,
             gtmScoreBreakdown: {
-              igUnverified: gtm.igUnverified,
+              igUnverified: gtm.dataGaps.includes("Instagram"),
+              scoreVersion: FIT_SCORE_VERSION,
+              dataGaps: gtm.dataGaps,
+              timingFlags: gtm.timingFlags,
               filterReason: gtm.filterReason,
               criteria: gtm.breakdown,
             } as unknown as import("@/generated/prisma/client").Prisma.InputJsonValue,

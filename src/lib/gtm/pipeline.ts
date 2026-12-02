@@ -5,7 +5,8 @@ import { tierForProspect } from "@/lib/prospection/tier";
 import { parseLeadNotes } from "./notes-parser";
 import { enrichCompanyFrance, type CompanyEnrichmentResult } from "./company-enrichment";
 import { analyzeInstagramSignals } from "./ig-signals";
-import { computeThreeMonthAudienceGrowth, scoreAccountGtm1Bis } from "./scoring";
+import { computeThreeMonthAudienceGrowth } from "./scoring";
+import { FIT_SCORE_VERSION, scoreSalonFit } from "./fit-score";
 
 export function computeRevenueBonus(input: {
   revenueEur?: number | null;
@@ -266,7 +267,7 @@ export async function runEnrichmentAndRankingPipeline(
       Boolean(igSignals?.detectedTreatwell) ||
       Boolean(existingBd.hasTreatwell);
     const hasOtherTool =
-      ["BOOKSY", "FRESHA", "ACUITY"].includes(s.bookingTool) ||
+      ["BOOKSY", "FRESHA"].includes(s.bookingTool) ||
       parsedNotes.hasOtherToolHint ||
       Boolean(igSignals?.detectedOtherTool) ||
       Boolean(existingBd.hasOtherTool);
@@ -282,7 +283,15 @@ export async function runEnrichmentAndRankingPipeline(
     const rating = s.rating ?? s.prospect?.googleRating ?? s.prospect?.rating ?? parsedNotes.ratingHint;
     const reviewCount = s.prospect?.googleReviewCount ?? s.prospect?.reviewCount ?? parsedNotes.reviewCountHint ?? 0;
 
-    const gtm = scoreAccountGtm1Bis({
+    const gtm = scoreSalonFit({
+      name: s.name,
+      metiers: s.metier,
+      aiSpecialty: s.prospect?.aiSpecialty ?? null,
+      bookingTool: s.bookingTool,
+      arrondissement: s.arrondissement,
+      isRecentOpening,
+      hiringSignal,
+      hasUnreachableReview: Boolean(existingBd.hasUnreachableReview),
       alreadyClient: s.status === "SIGNE" || Boolean(s.providerId && s.activatedAt),
       isChainOrFranchise: company.isChainOrFranchise || s.prospect?.aiOwnership === "chain_or_franchise",
       instagramHandle: isSharedHandle ? null : cleanHandle,
@@ -293,13 +302,12 @@ export async function runEnrichmentAndRankingPipeline(
       videosPerWeek,
       postsVideos: (igSignals?.postsVideos ?? (videosPerWeek != null && videosPerWeek > 0)) || Boolean(parsedNotes.tiktokHandle),
       instagramFollowers: followers,
+      googleRating: s.prospect?.googleRating ?? s.rating ?? null,
+      googleReviewCount: s.prospect?.googleReviewCount ?? null,
+      bookingReviewCount: s.prospect && s.prospect.reviewCount > 0 ? s.prospect.reviewCount : null,
       bookingFriction,
       staffCount,
-      hasTimingSignal: isRecentOpening || hiringSignal,
       threeMonthGrowthPct: growth.growthPct,
-      googleRating: rating,
-      googleReviewCount: reviewCount,
-      sellsProducts,
       postalCode,
       zone: s.prospect?.zone ?? null,
       address: s.address,
@@ -317,7 +325,10 @@ export async function runEnrichmentAndRankingPipeline(
 
     if (!dryRun) {
       const breakdownPayload = {
-        igUnverified: gtm.igUnverified,
+        igUnverified: gtm.dataGaps.includes("Instagram"),
+        scoreVersion: FIT_SCORE_VERSION,
+        dataGaps: gtm.dataGaps,
+        timingFlags: gtm.timingFlags,
         sharedIgHandle: isSharedHandle,
         filterReason: gtm.filterReason,
         growthPct: growth.growthPct,
@@ -474,7 +485,13 @@ export async function runEnrichmentAndRankingPipeline(
     const rating = p.googleRating ?? p.rating ?? parsedNotes.ratingHint;
     const reviewCount = p.googleReviewCount ?? (p.reviewCount > 0 ? p.reviewCount : parsedNotes.reviewCountHint ?? 0);
 
-    const gtm = scoreAccountGtm1Bis({
+    const gtm = scoreSalonFit({
+      name: p.name,
+      metiers: p.metiers,
+      aiSpecialty: p.aiSpecialty,
+      isRecentOpening,
+      hiringSignal,
+      hasUnreachableReview: Boolean(existingBd.hasUnreachableReview),
       alreadyClient: p.status === "DEJA_CRM",
       isChainOrFranchise: company.isChainOrFranchise || p.aiOwnership === "chain_or_franchise",
       instagramHandle: isSharedHandle ? null : cleanHandle,
@@ -485,13 +502,12 @@ export async function runEnrichmentAndRankingPipeline(
       videosPerWeek,
       postsVideos: (igSignals?.postsVideos ?? (videosPerWeek != null && videosPerWeek > 0)) || Boolean(parsedNotes.tiktokHandle),
       instagramFollowers: followers,
+      googleRating: p.googleRating ?? null,
+      googleReviewCount: p.googleReviewCount ?? null,
+      bookingReviewCount: p.reviewCount > 0 ? p.reviewCount : null,
       bookingFriction,
       staffCount,
-      hasTimingSignal: isRecentOpening || hiringSignal,
       threeMonthGrowthPct: growth.growthPct,
-      googleRating: rating,
-      googleReviewCount: reviewCount,
-      sellsProducts,
       postalCode: p.postalCode,
       zone: p.zone,
       address: p.address,
@@ -508,7 +524,10 @@ export async function runEnrichmentAndRankingPipeline(
 
     if (!dryRun) {
       const breakdownPayload = {
-        igUnverified: gtm.igUnverified,
+        igUnverified: gtm.dataGaps.includes("Instagram"),
+        scoreVersion: FIT_SCORE_VERSION,
+        dataGaps: gtm.dataGaps,
+        timingFlags: gtm.timingFlags,
         sharedIgHandle: isSharedHandle,
         filterReason: gtm.filterReason,
         growthPct: growth.growthPct,

@@ -5,6 +5,7 @@ import { isManagerOrAdmin } from "@/lib/roles";
 import { buildChannelWhere, buildOriginWhere } from "@/lib/salons-filter";
 import { buildRecentSalonItems, RECENT_SALONS_LIMIT } from "@/lib/recent-salons";
 import { LeadSource, Metier, SalonStatus, SalonType } from "@/generated/prisma/enums";
+import { isFitPriority } from "@/lib/gtm/fit-priority";
 
 export type ViewerScope = {
   id: string;
@@ -15,7 +16,7 @@ export type SalonFilters = {
   status?: string;
   metier?: string;
   type?: string;
-  gtm?: string; // A | B | C | CHAINE | HORS_CIBLE
+  gtm?: string; // A | B | C | A_QUALIFIER | CHAINE | HORS_CIBLE | EXCLU
   origin?: string; // website | website_pro | website_laura | website_callback | scrape | import | airtable
   channel?: string; // ads | organic
   owner?: string; // userId or "none" (unassigned)
@@ -87,7 +88,7 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
     ...(f.status && Object.values(SalonStatus).includes(f.status as SalonStatus) ? { status: f.status as SalonStatus } : {}),
     ...(f.metier && Object.values(Metier).includes(f.metier as Metier) ? { metier: { has: f.metier as Metier } } : {}),
     ...(f.type && Object.values(SalonType).includes(f.type as SalonType) ? { type: f.type as SalonType } : {}),
-    ...(f.gtm && ["A", "B", "C", "CHAINE", "HORS_CIBLE"].includes(f.gtm) ? { gtmPriority: f.gtm } : {}),
+    ...(f.gtm && isFitPriority(f.gtm) ? { gtmPriority: f.gtm } : {}),
     ...(ownerId === "none" ? { assignedToId: null } : ownerId ? { assignedToId: ownerId } : {}),
     ...(f.arr ? { arrondissement: f.arr } : {}),
     ...(!originClause && f.source && Object.values(LeadSource).includes(f.source as LeadSource) ? { source: f.source as LeadSource } : {}),

@@ -20,6 +20,7 @@ import { canonicalizePhone, phoneSearchTerm } from "@/lib/phone";
 import { OPPORTUNITY_STAGE_ORDER } from "@/lib/pipeline/stages";
 import { buildOriginWhere } from "@/lib/salons-filter";
 import { slugify } from "@/lib/slugs";
+import { FIT_PRIORITIES } from "@/lib/gtm/fit-priority";
 import type { ActivityType, OpportunityStage, Prisma, SalonStatus } from "@/generated/prisma/client";
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -117,8 +118,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         gtmPriority: {
           type: "string",
-          enum: ["A", "B", "C", "CHAINE", "HORS_CIBLE"],
-          description: "Filtre optionnel par priorité GTM 1 bis.",
+          enum: [...FIT_PRIORITIES],
+          description: "Filtre optionnel par priorité GTM (score d’adéquation).",
         },
         origin: {
           type: "string",
@@ -296,7 +297,7 @@ const lookupByPhoneArgs = z.object({
 const searchSalonsArgs = z.object({
   query: z.string().trim().max(120).optional(),
   status: z.enum(["A_VISITER", "VISITE_FAITE", "INTERESSE", "A_RELANCER", "PAS_INTERESSE", "SIGNE"]).optional(),
-  gtmPriority: z.enum(["A", "B", "C", "CHAINE", "HORS_CIBLE"]).optional(),
+  gtmPriority: z.enum(FIT_PRIORITIES).optional(),
   origin: z.enum(["website", "website_pro", "website_laura", "website_callback"]).optional(),
   ownerEmail: z.string().trim().max(120).optional(),
   limit: z.number().int().min(1).max(25).optional().default(10),
