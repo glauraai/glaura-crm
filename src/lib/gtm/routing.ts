@@ -8,6 +8,7 @@ import {
 import { FIT_SCORE_VERSION, scoreSalonFit } from "./fit-score";
 import { parseLeadNotes } from "./notes-parser";
 import { computeCompositeRankScore } from "./pipeline";
+import { salonGoogleInputs } from "@/lib/gtm/salon-google";
 
 export const C_TIER_NURTURE_SEQUENCE = [
   {
@@ -202,8 +203,7 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
       videosPerWeek,
       postsVideos: videosPerWeek != null ? videosPerWeek > 0 : Boolean(parsedNotes.tiktokHandle),
       instagramFollowers: existingBd.sharedIgHandle ? null : followers,
-      googleRating: s.prospect?.googleRating ?? s.rating ?? null,
-      googleReviewCount: s.prospect?.googleReviewCount ?? null,
+      ...salonGoogleInputs(s.prospect, s.rating, existingBd),
       bookingReviewCount: s.prospect && s.prospect.reviewCount > 0 ? s.prospect.reviewCount : null,
       bookingFriction: Boolean(existingBd.bookingFriction),
       staffCount,

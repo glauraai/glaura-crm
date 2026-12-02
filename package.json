@@ -20,6 +20,7 @@
     "onboard:worker": "tsx scripts/process-onboarding-jobs.ts --loop",
     "onboard:reels": "tsx scripts/onboard-reels.ts",
     "focus:split-backlog": "tsx scripts/split-warm-backlog.ts",
+    "salons:enrich-google": "tsx scripts/enrich-salons-google.ts",
     "prospect:sweep": "tsx scripts/prospect-sweep.ts",
     "fit:dry-run": "tsx scripts/fit-score-dry-run.ts",
     "prospect:ig": "tsx scripts/prospect-enrich-ig.ts",
