@@ -12,9 +12,8 @@
 // signed salons had an Instagram account more often (76% vs 54%), clustered at 500–5,000
 // followers (66% vs 33%; median 1.3k vs 3.8k) and posted ≥1 video/week more often
 // (29% vs 16%) — hence the 500–5,000 audience band and vidéos at 10.
-// "Présence en ligne" (avis Google + avis sur la page de réservation) is still a
-// judgment-based factor: the Google half of the benchmark could not run (Places key
-// refused in prod), so it is unvalidated.
+// "Présence en ligne": fewer Google reviews scores higher (benchmarked, see presenceBand);
+// booking-page reviews follow the same direction but are not benchmarked yet.
 // Timing signals are not points: they are returned as timingFlags to order inside a tier.
 
 import { FIT_THRESHOLD_A, FIT_THRESHOLD_B, type FitPriority } from "./fit-priority";
@@ -142,8 +141,13 @@ function bookingBand(input: FitScoreInput): BookingBand {
   return { points: 7, detail: "Aucun outil détecté" };
 }
 
-const ONLINE_REVIEW_MIN = 50;
-const GOOGLE_RATING_MIN = 4.5;
+// Benchmark Dec 2026 (Google Places, 24 signed vs 82 unsigned salons matched): signed
+// salons had FEWER Google reviews (median 36 vs 75; 58% under 50 vs 40%), and a
+// "4.5+ with 50+ reviews" rule matched 25% of signed vs 46% of unsigned. Like the
+// Instagram audience, smaller/younger businesses sign more, so fewer reviews scores higher.
+// Rating showed no clear direction and is not scored.
+const SMALL_REVIEW_MAX = 50;
+const MID_REVIEW_MAX = 150;
 
 type PresenceBand = { points: number; detail: string; unknown: boolean };
 
@@ -158,8 +162,7 @@ function presenceBand(input: FitScoreInput): PresenceBand {
   let googlePts = 2;
   let googleDetail: string | null = null;
   if (googleKnown) {
-    const strong = rating != null && count != null && rating >= GOOGLE_RATING_MIN && count >= ONLINE_REVIEW_MIN;
-    googlePts = strong ? 5 : 0;
+    googlePts = count == null ? 2 : count < SMALL_REVIEW_MAX ? 5 : count < MID_REVIEW_MAX ? 2 : 0;
     const ratingTxt = rating != null ? fmtFr(rating, 1) : "?";
     googleDetail = count != null ? `Google ${ratingTxt} (${fmtFr(count)} avis)` : `Google ${ratingTxt}`;
   }
@@ -169,7 +172,8 @@ function presenceBand(input: FitScoreInput): PresenceBand {
   let bookingPts = 2;
   let bookingDetail: string | null = null;
   if (bookingKnown) {
-    bookingPts = booking >= ONLINE_REVIEW_MIN ? 5 : 1;
+    // Not benchmarked yet; follows the Google / Instagram finding (smaller scores higher).
+    bookingPts = booking < SMALL_REVIEW_MAX ? 5 : 1;
     bookingDetail = `${fmtFr(booking)} avis sur la page de réservation`;
   }
 
