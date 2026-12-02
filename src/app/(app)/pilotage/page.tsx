@@ -15,10 +15,25 @@ import { DEFAULT_PLAN_RULES } from "@/lib/commissions/engine";
 import { computeClientSegmentation, computeClosingLevers, computeObjectionStats } from "@/lib/agents/mentor";
 import { triggerSentinelScan } from "@/lib/agents/actions";
 import { gtmPriorityBadgeStyle } from "@/lib/gtm/scoring";
+import { RepScorecard } from "@/components/pilotage/RepScorecard";
+import { getScorecards } from "@/lib/focus/scorecard";
 import { SubmitButton } from "@/components/SubmitButton";
 import { frenchDate } from "@/lib/crm-format";
 import { cn } from "@/lib/utils";
 import type { OpportunityStage } from "@/generated/prisma/enums";
+
+function currentWeekPeriod(now: Date) {
+  const day = (now.getUTCDay() + 6) % 7; // Monday = 0
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - day));
+  return { from, to: new Date(from.getTime() + 7 * 86_400_000) };
+}
+
+function currentMonthPeriod(now: Date) {
+  return {
+    from: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    to: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
+  };
+}
 
 const input = "rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900";
 
@@ -41,6 +56,7 @@ export default async function PilotagePage({
   const sp = await searchParams;
   const now = new Date();
   const range = resolvePilotageRange({ range: sp.range, from: sp.from, to: sp.to }, now);
+  const [weekScorecards, monthScorecards] = await Promise.all([getScorecards(currentWeekPeriod(now), now), getScorecards(currentMonthPeriod(now), now)]);
   const selectedRepId = admin ? sp.rep || undefined : user.id;
 
   const [users, activities, transcripts, transitions, quotes, completedTasks, opportunities, goals, invoices, objections, callEvaluations, playbookSuggestions] = await Promise.all([
@@ -268,6 +284,8 @@ export default async function PilotagePage({
           <Link href="/remuneration" className="rounded-lg bg-slate-950 px-3 py-2 text-sm font-medium text-white">Commissions & Paie →</Link>
         </div>
       </header>
+
+      <RepScorecard week={weekScorecards} month={monthScorecards} />
 
       {/* Filters: presets + dates libres + commercial */}
       <section className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
