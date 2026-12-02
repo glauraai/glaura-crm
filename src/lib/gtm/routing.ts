@@ -3,9 +3,9 @@ import { monthKeyForDate } from "@/lib/commissions/engine";
 import {
   computeThreeMonthAudienceGrowth,
   isDecemberPause,
-  scoreAccountGtm1Bis,
   type GtmPriority,
 } from "./scoring";
+import { FIT_SCORE_VERSION, scoreSalonFit } from "./fit-score";
 import { parseLeadNotes } from "./notes-parser";
 import { computeCompositeRankScore } from "./pipeline";
 
@@ -113,6 +113,7 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
             instagramFollowers: true,
             igStatus: true,
             aiOwnership: true,
+            aiSpecialty: true,
             activeSites: true,
             revenueEur: true,
             revenueYear: true,
@@ -122,6 +123,8 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
             filingUrl: true,
             notes: true,
             reviewCount: true,
+            googleRating: true,
+            googleReviewCount: true,
             postalCode: true,
             zone: true,
           },
@@ -168,7 +171,15 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
     const videosPerWeek = typeof existingBd.videosPerWeek === "number" ? existingBd.videosPerWeek : null;
     const staffCount =
       parsedNotes.staffCount ?? (typeof existingBd.staffCount === "number" ? existingBd.staffCount : null);
-    const result = scoreAccountGtm1Bis({
+    const result = scoreSalonFit({
+      name: s.name,
+      metiers: s.metier,
+      aiSpecialty: s.prospect?.aiSpecialty ?? null,
+      bookingTool: s.bookingTool,
+      arrondissement: s.arrondissement,
+      isRecentOpening: Boolean(existingBd.isRecentOpening),
+      hiringSignal: Boolean(existingBd.hiringSignal),
+      hasUnreachableReview: Boolean(existingBd.hasUnreachableReview),
       alreadyClient: s.status === "SIGNE" || Boolean(s.providerId && s.activatedAt),
       isChainOrFranchise:
         s.prospect?.aiOwnership === "chain_or_franchise" || (s.prospect?.activeSites ?? 0) >= 5,
@@ -185,19 +196,18 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
         parsedNotes.hasTreatwellHint ||
         Boolean(existingBd.hasTreatwell),
       hasOtherBookingTool:
-        ["BOOKSY", "FRESHA", "ACUITY"].includes(s.bookingTool) ||
+        ["BOOKSY", "FRESHA"].includes(s.bookingTool) ||
         parsedNotes.hasOtherToolHint ||
         Boolean(existingBd.hasOtherTool),
       videosPerWeek,
       postsVideos: videosPerWeek != null ? videosPerWeek > 0 : Boolean(parsedNotes.tiktokHandle),
       instagramFollowers: existingBd.sharedIgHandle ? null : followers,
+      googleRating: s.prospect?.googleRating ?? s.rating ?? null,
+      googleReviewCount: s.prospect?.googleReviewCount ?? null,
+      bookingReviewCount: s.prospect && s.prospect.reviewCount > 0 ? s.prospect.reviewCount : null,
       bookingFriction: Boolean(existingBd.bookingFriction),
       staffCount,
-      hasTimingSignal: Boolean(existingBd.isRecentOpening) || Boolean(existingBd.hiringSignal),
       threeMonthGrowthPct: growth.growthPct,
-      googleRating: s.rating ?? parsedNotes.ratingHint,
-      googleReviewCount: s.prospect?.reviewCount ?? parsedNotes.reviewCountHint ?? null,
-      sellsProducts: Boolean(existingBd.sellsProducts) || parsedNotes.sellsProductsHint,
       postalCode: s.prospect?.postalCode ?? null,
       zone: s.prospect?.zone ?? null,
       address: s.address,
@@ -218,7 +228,10 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
         gtmAngle: result.angle,
         gtmScoreBreakdown: {
           ...existingBd,
-          igUnverified: result.igUnverified,
+          igUnverified: result.dataGaps.includes("Instagram"),
+          scoreVersion: FIT_SCORE_VERSION,
+          dataGaps: result.dataGaps,
+          timingFlags: result.timingFlags,
           filterReason: result.filterReason,
           growthPct: growth.growthPct,
           revenueEur: s.prospect?.revenueEur ?? existingBd.revenueEur ?? null,
@@ -262,7 +275,13 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
     const videosPerWeek = typeof existingBd.videosPerWeek === "number" ? existingBd.videosPerWeek : null;
     const staffCount =
       parsedNotes.staffCount ?? (typeof existingBd.staffCount === "number" ? existingBd.staffCount : null);
-    const result = scoreAccountGtm1Bis({
+    const result = scoreSalonFit({
+      name: p.name,
+      metiers: p.metiers,
+      aiSpecialty: p.aiSpecialty,
+      isRecentOpening: Boolean(existingBd.isRecentOpening),
+      hiringSignal: Boolean(existingBd.hiringSignal),
+      hasUnreachableReview: Boolean(existingBd.hasUnreachableReview),
       alreadyClient: p.status === "DEJA_CRM",
       isChainOrFranchise: p.aiOwnership === "chain_or_franchise" || (p.activeSites ?? 0) >= 5,
       instagramHandle: existingBd.sharedIgHandle ? null : p.instagram,
@@ -273,13 +292,12 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
       videosPerWeek,
       postsVideos: videosPerWeek != null ? videosPerWeek > 0 : Boolean(parsedNotes.tiktokHandle),
       instagramFollowers: existingBd.sharedIgHandle ? null : p.instagramFollowers,
+      googleRating: p.googleRating ?? null,
+      googleReviewCount: p.googleReviewCount ?? null,
+      bookingReviewCount: p.reviewCount > 0 ? p.reviewCount : null,
       bookingFriction: Boolean(existingBd.bookingFriction),
       staffCount,
-      hasTimingSignal: Boolean(existingBd.isRecentOpening) || Boolean(existingBd.hiringSignal),
       threeMonthGrowthPct: growth.growthPct,
-      googleRating: p.googleRating ?? p.rating ?? parsedNotes.ratingHint,
-      googleReviewCount: p.googleReviewCount ?? (p.reviewCount > 0 ? p.reviewCount : parsedNotes.reviewCountHint ?? 0),
-      sellsProducts: Boolean(existingBd.sellsProducts) || parsedNotes.sellsProductsHint,
       postalCode: p.postalCode,
       zone: p.zone,
       address: p.address,
@@ -293,7 +311,10 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
         gtmAngle: result.angle,
         gtmScoreBreakdown: {
           ...existingBd,
-          igUnverified: result.igUnverified,
+          igUnverified: result.dataGaps.includes("Instagram"),
+          scoreVersion: FIT_SCORE_VERSION,
+          dataGaps: result.dataGaps,
+          timingFlags: result.timingFlags,
           filterReason: result.filterReason,
           growthPct: growth.growthPct,
           criteria: result.breakdown,

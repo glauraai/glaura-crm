@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { startOfDay } from "@/lib/dailyPriority";
 import { ZONES } from "@/lib/prospection/zones";
 import { AI_OWNERSHIP_LABEL, AI_SPECIALTY_LABEL, BEAUTY_NAILS_SPECIALTIES } from "@/lib/prospection/ai-score";
+import { isFitPriority } from "@/lib/gtm/fit-priority";
 
 export type ZoneAvailability = {
   slug: string;
@@ -159,7 +160,7 @@ export async function getProspectPool(user: { id: string; role?: string }, filte
     ...(filters.specialty === "beauty_nails" ? { aiSpecialty: { in: [...BEAUTY_NAILS_SPECIALTIES] } } : filters.specialty && filters.specialty in AI_SPECIALTY_LABEL ? { aiSpecialty: filters.specialty } : {}),
     ...(filters.ownership && filters.ownership in AI_OWNERSHIP_LABEL ? { aiOwnership: filters.ownership } : {}),
     ...(filters.company === "VERIFIED" ? { companyMatchStatus: "VERIFIED" } : filters.company === "PUBLISHED" ? { revenueStatus: "PUBLISHED" } : {}),
-    ...(filters.gtm && ["A", "B", "C", "CHAINE", "HORS_CIBLE"].includes(filters.gtm) ? { gtmPriority: filters.gtm } : {}),
+    ...(filters.gtm && isFitPriority(filters.gtm) ? { gtmPriority: filters.gtm } : {}),
     ...(filters.q?.trim() ? { OR: ["name", "city", "address", "instagram", "legalEntity", "siren", "phone", "email", "contactName"].map(key => ({ [key]: { contains: filters.q!.trim().slice(0, 200), mode: "insensitive" } })) } : {}),
   };
   const orderBy: import("@/generated/prisma/client").Prisma.ProspectOrderByWithRelationInput[] =
