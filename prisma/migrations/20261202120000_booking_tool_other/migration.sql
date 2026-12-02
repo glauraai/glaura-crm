@@ -1,0 +1,1 @@
+ALTER TYPE "BookingTool" ADD VALUE 'OTHER';
