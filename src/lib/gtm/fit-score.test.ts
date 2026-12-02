@@ -142,18 +142,18 @@ describe("team and videos", () => {
 describe("online presence", () => {
   it.each([
     [{}, 4],
-    [{ googleRating: 4.5, googleReviewCount: 50 }, 7],
+    [{ googleRating: 4.5, googleReviewCount: 50 }, 4],
     [{ googleRating: 4.4, googleReviewCount: 200 }, 2],
-    [{ googleRating: 4.8, googleReviewCount: 49 }, 2],
-    [{ googleRating: 4.8, googleReviewCount: null }, 2],
-    [{ googleRating: null, googleReviewCount: 80 }, 2],
-    [{ bookingReviewCount: 50 }, 7],
-    [{ bookingReviewCount: 49 }, 3],
-    [{ bookingReviewCount: 1 }, 3],
+    [{ googleRating: 4.8, googleReviewCount: 49 }, 7],
+    [{ googleRating: 4.8, googleReviewCount: null }, 4],
+    [{ googleRating: null, googleReviewCount: 80 }, 4],
+    [{ bookingReviewCount: 50 }, 3],
+    [{ bookingReviewCount: 49 }, 7],
+    [{ bookingReviewCount: 1 }, 7],
     [{ bookingReviewCount: 0 }, 4],
     [{ bookingReviewCount: null }, 4],
-    [{ googleRating: 4.7, googleReviewCount: 132, bookingReviewCount: 64 }, 10],
-    [{ googleRating: 3.9, googleReviewCount: 10, bookingReviewCount: 3 }, 1],
+    [{ googleRating: 4.7, googleReviewCount: 132, bookingReviewCount: 64 }, 3],
+    [{ googleRating: 3.9, googleReviewCount: 10, bookingReviewCount: 3 }, 10],
   ])("%j -> %i", (extra, expected) => {
     expect(pts(scoreSalonFit({ ...base, ...extra }), "online_presence")).toBe(expected);
   });
@@ -186,24 +186,23 @@ describe("priority", () => {
   it("unverified IG -> A_QUALIFIER", () => {
     expect(scoreSalonFit({ ...base, instagramHandle: null, igStatus: "A_FAIRE" }).priority).toBe("A_QUALIFIER");
   });
-  const strongGoogle = { googleRating: 4.6, googleReviewCount: 60 };
   it("62 is A, 61 is B", () => {
-    // ONGLES 30 + IG 15 + Treatwell-only 2 + zone 69 -> 0 + staff 5 + video unknown 4 + presence (5 + 1) = 62
-    const s62 = scoreSalonFit({ ...base, ...strongGoogle, bookingReviewCount: 10, metiers: ["ONGLES"], bookingTool: "TREATWELL", postalCode: "69001", staffCount: 3 });
+    // ONGLES 30 + IG 15 + Treatwell-only 2 + zone 69 -> 0 + staff 5 + video unknown 4 + presence (Google <50 5 + booking 50+ 1) = 62
+    const s62 = scoreSalonFit({ ...base, googleReviewCount: 10, bookingReviewCount: 60, metiers: ["ONGLES"], bookingTool: "TREATWELL", postalCode: "69001", staffCount: 3 });
     expect(s62.score).toBe(62);
     expect(s62.priority).toBe("A");
-    // same, but presence (0 + 5) = 61
-    const s61 = scoreSalonFit({ ...base, googleRating: 4, googleReviewCount: 10, bookingReviewCount: 60, metiers: ["ONGLES"], bookingTool: "TREATWELL", postalCode: "69001", staffCount: 3 });
+    // same, but presence (Google 150+ 0 + booking <50 5) = 61
+    const s61 = scoreSalonFit({ ...base, googleReviewCount: 200, bookingReviewCount: 10, metiers: ["ONGLES"], bookingTool: "TREATWELL", postalCode: "69001", staffCount: 3 });
     expect(s61.score).toBe(61);
     expect(s61.priority).toBe("B");
   });
   it("50 is B, 49 is C", () => {
-    // COIFFURE 10 + IG 15 + NONE 7 + zone 0 + staff 5 + video 10 + presence (2 + 1) = 50
-    const s50 = scoreSalonFit({ ...base, bookingReviewCount: 10, metiers: ["COIFFURE"], postalCode: "69001", staffCount: 3, videosPerWeek: 1 });
+    // COIFFURE 10 + IG 15 + NONE 7 + zone 0 + staff 5 + video 10 + presence (Google 50-149 2 + booking 50+ 1) = 50
+    const s50 = scoreSalonFit({ ...base, googleReviewCount: 80, bookingReviewCount: 60, metiers: ["COIFFURE"], postalCode: "69001", staffCount: 3, videosPerWeek: 1 });
     expect(s50.score).toBe(50);
     expect(s50.priority).toBe("B");
-    // same, but presence (0 + 2) = 49
-    const s49 = scoreSalonFit({ ...base, googleRating: 4, googleReviewCount: 10, metiers: ["COIFFURE"], postalCode: "69001", staffCount: 3, videosPerWeek: 1 });
+    // same, but presence (Google 150+ 0 + booking unknown 2) = 49
+    const s49 = scoreSalonFit({ ...base, googleReviewCount: 200, metiers: ["COIFFURE"], postalCode: "69001", staffCount: 3, videosPerWeek: 1 });
     expect(s49.score).toBe(49);
     expect(s49.priority).toBe("C");
   });
