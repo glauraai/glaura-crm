@@ -241,6 +241,19 @@ export interface UserProfile {
 }
 
 /**
+ * Glaura stores `phone` as the national number (no +33 / 0033 / leading 0) next
+ * to `countryCode: "+33"`; readers print `${countryCode} ${phone}`. A foreign
+ * number is kept as typed.
+ */
+export function nationalPhone(phone: string | null | undefined): string {
+  const raw = (phone ?? "").trim();
+  const compact = raw.replace(/[\s.\-()]/g, "");
+  const fr = /^(?:\+33|0033|0)?([1-9]\d{8})$/.exec(compact);
+  if (fr) return fr[1];
+  return raw;
+}
+
+/**
  * Builds the exact `userProfile` document (minus the Firestore write and
  * server timestamps — see `now` above) for a headless-onboarded salon.
  * Forces the DISABLED invariant (`enable`/`isActive`/`available` all
@@ -257,7 +270,7 @@ export function buildUserProfile(extract: SalonExtract, ctx: BuildUserProfileCon
     name: extract.salon.name,
     companyName: extract.salon.name,
     companyUserName: ctx.companyUserName,
-    phone: extract.salon.phone ?? "",
+    phone: nationalPhone(extract.salon.phone),
     countryCode: "+33",
     address: extract.salon.address ?? "",
     spLocation: buildSpLocation(extract.salon.address, ctx.lat, ctx.lng),

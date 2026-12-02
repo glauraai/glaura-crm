@@ -12,3 +12,19 @@ describe("uniqueServiceNames", () => {
     ])).toEqual(["Pose mixte – Mains", "Pose mixte – Pieds", "Remplissage – Gel", "Remplissage (2)", "Dépose"]);
   });
 });
+
+describe("nationalPhone", () => {
+  it("stores the French national number without +33 / 0033 / leading 0 (countryCode holds +33)", async () => {
+    const { nationalPhone } = await import("./account-model");
+    expect(nationalPhone("+33171757768")).toBe("171757768");
+    expect(nationalPhone("+33 1 71 75 77 68")).toBe("171757768");
+    expect(nationalPhone("0033 6 12 34 56 78")).toBe("612345678");
+    expect(nationalPhone("06.12.34.56.78")).toBe("612345678");
+    expect(nationalPhone("761896679")).toBe("761896679");
+    expect(nationalPhone(null)).toBe("");
+  });
+  it("keeps a foreign number as typed", async () => {
+    const { nationalPhone } = await import("./account-model");
+    expect(nationalPhone("+32 470 12 34 56")).toBe("+32 470 12 34 56");
+  });
+});
