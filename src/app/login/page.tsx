@@ -6,7 +6,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   CredentialsSignin:
     "Mot de passe incorrect. Membres de l’équipe : utilisez « Continuer avec Google » ci-dessus avec votre adresse @glaura.fr.",
   AccessDenied:
-    "Ce compte n’a pas accès au CRM. Contactez un administrateur.",
+    "Ce compte Google n’a pas accès au CRM. Reconnectez-vous avec votre adresse @glaura.fr (choisissez-la dans la liste des comptes Google), ou demandez l’accès à un administrateur.",
   DevSignin:
     "La connexion de développement est indisponible. Vérifiez que la base locale est démarrée et à jour avec npm run dev:setup.",
   default: "La connexion a échoué. Réessayez ou contactez un administrateur.",
