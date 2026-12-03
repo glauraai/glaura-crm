@@ -15,6 +15,11 @@ const isDev = process.env.NODE_ENV !== "production";
 const adminEmail = process.env.CRM_ADMIN_EMAIL ?? "admin@glaura.fr";
 const adminPassword = process.env.CRM_ADMIN_PASSWORD ?? "";
 
+/** One access rule for sign-in and every session refresh (they used to disagree on the admin email). */
+function isApprovedMember(email: string, member: { accessGrantedAt: Date | null } | null): boolean {
+  return ALLOWED_GOOGLE_EMAILS.has(email) || Boolean(member?.accessGrantedAt) || email === adminEmail.toLowerCase();
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Google,
@@ -50,8 +55,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const member = await prisma.user.findUnique({ where: { email } });
       if (member && !member.active) return false;
       if (account?.provider === "google") {
-        if (profile?.email_verified !== true) return false;
-        return ALLOWED_GOOGLE_EMAILS.has(email) || Boolean(member?.active && member.accessGrantedAt);
+        const approved = profile?.email_verified === true && isApprovedMember(email, member);
+        if (!approved) console.warn("[auth] Google sign-in refused", { email, verified: profile?.email_verified === true, member: Boolean(member) });
+        return approved;
       }
       return true;
     },
@@ -78,7 +84,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!token.uid) return null;
       const member = await prisma.user.findUnique({ where: { id: token.uid as string }, select: { active: true, role: true, email: true, accessGrantedAt: true } });
       if (!member?.active) return null;
-      const approved = ALLOWED_GOOGLE_EMAILS.has(member.email.toLowerCase()) || member.accessGrantedAt || member.email.toLowerCase() === adminEmail.toLowerCase() || (isDev && member.email === "dev@glaura.fr");
+      const approved = isApprovedMember(member.email.toLowerCase(), member) || (isDev && member.email === "dev@glaura.fr");
       if (!approved) return null;
       token.role = member.role;
       return token;
