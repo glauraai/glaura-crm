@@ -17,6 +17,7 @@ import { ACTIVITY_LABEL, STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { buildDayItems, decideCalendarSources, meetingAnchorId, parseAgendaView, timelineDays, type AgendaView } from "@/lib/agenda-timeline";
 import { AvailabilityRows } from "@/components/AvailabilityRows";
 import { CopyLinkButton } from "@/components/CopyLinkButton";
+import { MeetingReport } from "@/components/MeetingReport";
 import { cn } from "@/lib/utils";
 import type { ActivityType } from "@/generated/prisma/enums";
 
@@ -193,6 +194,7 @@ export async function AvailabilityPanel({
         scheduledAt: a.scheduledAt,
         durationMin: a.durationMin,
         notes: a.notes,
+        report: a.report,
         calendarEventId: a.calendarEventId,
         calendarEventUrl: a.calendarEventUrl,
         meetUrl: a.meetUrl,
@@ -349,7 +351,7 @@ export async function AvailabilityPanel({
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {meetings.map((m) => (
-              <MeetingCard key={m.key} meeting={m} showOwner={Boolean(team)} />
+              <MeetingCard key={m.key} meeting={m} showOwner={Boolean(team)} canReport={Boolean(viewerIsAdmin) || (viewerLower !== "" && m.ownerEmail.trim().toLowerCase() === viewerLower)} />
             ))}
           </div>
         )}
@@ -358,7 +360,8 @@ export async function AvailabilityPanel({
   );
 }
 
-function MeetingCard({ meeting, showOwner }: { meeting: DashboardMeeting; showOwner: boolean }) {
+function MeetingCard({ meeting, showOwner, canReport }: { meeting: DashboardMeeting; showOwner: boolean; canReport: boolean }) {
+  const reportable = canReport && Boolean(meeting.activityId) && (meeting.activityType === "VISITE" || meeting.activityType === "VISIO");
   const timeRange = meeting.allDay ? "Toute la journée" : `${timeLabel(meeting.start)} – ${timeLabel(meeting.end)}`;
   const typeLabel = meeting.activityType
     ? (ACTIVITY_LABEL[meeting.activityType as ActivityType] ?? meeting.activityType)
@@ -465,6 +468,8 @@ function MeetingCard({ meeting, showOwner }: { meeting: DashboardMeeting; showOw
           </div>
         )}
       </div>
+
+      {reportable && <MeetingReport activityId={meeting.activityId!} initialReport={meeting.report ?? ""} />}
 
       {/* Quick actions */}
       {!meeting.isPrivate && (meeting.meetUrl || meeting.calendarUrl || meeting.salon) && (

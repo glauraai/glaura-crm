@@ -12,6 +12,7 @@ import { SalonCard } from "@/components/SalonCard";
 import { ClickableSalonRow } from "@/components/ClickableSalonRow";
 import { DeleteLeadButton } from "@/components/DeleteLeadButton";
 import { PipelineFilters } from "@/components/PipelineFilters";
+import { RepProspectBoard } from "@/components/RepProspectBoard";
 
 export default async function SalonsPage({
   searchParams,
@@ -21,6 +22,7 @@ export default async function SalonsPage({
   const sp = await searchParams;
   const viewer = await requireMember();
   const canManage = isManagerOrAdmin(viewer);
+  if (!canManage && sp.scope !== "all") return <RepProspectBoard viewer={viewer} sp={sp} />;
   const canDelete = isAdmin(viewer);
   const isReadOnlyBrowse = !canManage && sp.scope === "all";
   const filterParams = canManage ? sp : { ...sp, owner: isReadOnlyBrowse ? sp.owner : undefined };

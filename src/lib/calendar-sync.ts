@@ -70,6 +70,9 @@ export type DashboardMeeting = {
   attendees: CalendarAttendee[];
   isPrivate: boolean;
   salon: MatchableSalon | null;
+  /** Linked CRM activity (for the post-meeting report). */
+  activityId?: string | null;
+  report?: string | null;
 };
 
 export const CALENDAR_SYNC_ACTIVITY_TYPES = new Set<string>(["VISITE", "VISIO"]);
@@ -226,6 +229,7 @@ export function mergeCalendarAndCrmMeetings(input: {
     scheduledAt: Date;
     durationMin: number | null;
     notes: string | null;
+    report?: string | null;
     calendarEventId: string | null;
     calendarEventUrl: string | null;
     meetUrl: string | null;
@@ -289,6 +293,8 @@ export function mergeCalendarAndCrmMeetings(input: {
         attendees: ev.attendees.filter((a) => !a.self),
         isPrivate,
         salon,
+        activityId: linkedCrm?.id ?? null,
+        report: linkedCrm?.report ?? null,
       });
     }
   }
@@ -314,6 +320,8 @@ export function mergeCalendarAndCrmMeetings(input: {
       attendees: act.salon.contactEmail ? [{ email: act.salon.contactEmail, displayName: act.salon.contactName }] : [],
       isPrivate: false,
       salon: act.salon,
+      activityId: act.id,
+      report: act.report ?? null,
     });
   }
 

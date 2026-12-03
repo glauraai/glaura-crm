@@ -504,6 +504,8 @@ model Activity {
   calendarEventId     String?
   calendarEventUrl    String?
   meetUrl             String?
+  report              String?      @db.Text
+  reportedAt          DateTime?
   createdAt           DateTime     @default(now())
 
   @@index([salonId, createdAt])
