@@ -70,6 +70,10 @@ export type DashboardMeeting = {
   attendees: CalendarAttendee[];
   isPrivate: boolean;
   salon: MatchableSalon | null;
+  /** Busy block hiding someone else's private event. */
+  masked?: boolean;
+  /** Google event id, so a report can create the CRM activity on first save. */
+  calendarEventId?: string | null;
   /** Linked CRM activity (for the post-meeting report). */
   activityId?: string | null;
   report?: string | null;
@@ -270,6 +274,7 @@ export function mergeCalendarAndCrmMeetings(input: {
           attendees: [],
           isPrivate: true,
           salon: null,
+          masked: true,
         });
         continue;
       }
@@ -293,6 +298,7 @@ export function mergeCalendarAndCrmMeetings(input: {
         attendees: ev.attendees.filter((a) => !a.self),
         isPrivate,
         salon,
+        calendarEventId: ev.id,
         activityId: linkedCrm?.id ?? null,
         report: linkedCrm?.report ?? null,
       });

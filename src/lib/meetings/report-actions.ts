@@ -25,7 +25,14 @@ export type AnalyzeResult = {
   notice?: string;
 };
 
-const MEETING_TYPES = ["VISITE", "VISIO"];
+export type CalendarMeetingRef = {
+  calendarEventId: string;
+  ownerEmail: string;
+  start: string;
+  end: string;
+  meetUrl: string | null;
+  calendarUrl: string | null;
+};
 
 async function loadMeeting(activityId: string) {
   const user = await requireMember();
@@ -33,7 +40,7 @@ async function loadMeeting(activityId: string) {
     where: { id: activityId },
     select: { id: true, type: true, userId: true, salonId: true, opportunityId: true, salon: { select: { name: true, assignedToId: true } } },
   });
-  if (!activity || !MEETING_TYPES.includes(activity.type)) throw new Error("Rendez-vous introuvable.");
+  if (!activity) throw new Error("Rendez-vous introuvable.");
   if (!isManagerOrAdmin(user) && activity.userId !== user.id) throw new Error("Réservé au commercial du rendez-vous.");
   return { user, activity };
 }
@@ -48,6 +55,52 @@ function findOpportunity(activity: { opportunityId: string | null; salonId: stri
 
 function dateInDays(days: number): string {
   return parisDateInput(new Date(Date.now() + days * 86_400_000));
+}
+
+/**
+ * Links a Google Agenda event to a CRM activity so it can carry a report.
+ * Idempotent per event: returns the existing activity when there is one.
+ */
+export async function ensureMeetingActivity(ref: CalendarMeetingRef, salonId: string): Promise<string> {
+  const user = await requireMember();
+  const input = z
+    .object({
+      calendarEventId: z.string().min(1).max(1024),
+      ownerEmail: z.string().trim().toLowerCase(),
+      start: z.coerce.date(),
+      end: z.coerce.date(),
+      meetUrl: z.string().url().nullable(),
+      calendarUrl: z.string().url().nullable(),
+    })
+    .parse(ref);
+  const manager = isManagerOrAdmin(user);
+  if (!manager && input.ownerEmail !== (user.email ?? "").toLowerCase()) throw new Error("Réservé au commercial du rendez-vous.");
+
+  const existing = await prisma.activity.findFirst({ where: { calendarEventId: input.calendarEventId }, select: { id: true } });
+  if (existing) return existing.id;
+
+  const salon = await prisma.salon.findFirst({
+    where: { id: z.string().min(1).parse(salonId), archivedAt: null, ...(manager ? {} : { assignedToId: user.id }) },
+    select: { id: true },
+  });
+  if (!salon) throw new Error("Choisissez un de vos salons.");
+  const owner = await prisma.user.findFirst({ where: { email: { equals: input.ownerEmail, mode: "insensitive" } }, select: { id: true } });
+
+  const created = await prisma.activity.create({
+    data: {
+      salonId: salon.id,
+      userId: owner?.id ?? user.id,
+      type: input.meetUrl ? "VISIO" : "VISITE",
+      source: "GOOGLE_CALENDAR",
+      scheduledAt: input.start,
+      durationMin: Math.max(0, Math.round((input.end.getTime() - input.start.getTime()) / 60_000)),
+      calendarEventId: input.calendarEventId,
+      calendarEventUrl: input.calendarUrl,
+      meetUrl: input.meetUrl,
+    },
+    select: { id: true },
+  });
+  return created.id;
 }
 
 /** Saves the report, then asks the AI for a suggestion. Never throws on AI failure. */
