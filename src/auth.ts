@@ -22,7 +22,8 @@ function isApprovedMember(email: string, member: { accessGrantedAt: Date | null 
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
-    Google,
+    // Always show Google's account chooser so a personal Gmail session isn't picked silently.
+    Google({ authorization: { params: { prompt: "select_account" } } }),
     Credentials({
       id: "admin-password",
       name: "Admin password",
@@ -48,7 +49,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       : []),
   ],
   session: { strategy: "jwt" },
-  pages: { signIn: "/login" },
+  pages: { signIn: "/login", error: "/login" },
   callbacks: {
     async signIn({ profile, user, account }) {
       const email = (profile?.email ?? user?.email ?? "").trim().toLowerCase();
