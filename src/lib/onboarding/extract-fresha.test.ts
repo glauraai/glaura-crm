@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trimHtmlForExtraction } from "./extract";
+import { extractPageReviews, trimHtmlForExtraction } from "./extract";
 
 const page = (location: unknown) =>
   `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
@@ -27,5 +27,24 @@ describe("trimHtmlForExtraction (fresha staff)", () => {
 
   it("still accepts a plain array of names", () => {
     expect(staffOf(page({ name: "Atelier", employeeProfiles: [{ name: "Violaine" }, "Léa"] }))).toMatch(/- Violaine[\s\S]*- Léa/);
+  });
+});
+
+describe("extractPageReviews (fresha)", () => {
+  it("reads reviews from the GraphQL connection, verbatim", () => {
+    const reviews = extractPageReviews(page({
+      name: "Atelier",
+      reviews: {
+        edges: [
+          { node: { author: { name: "Hélène T" }, rating: 5, text: " Top ! ", date: { iso: "2026-12-02T23:18:58.991Z" } } },
+          { node: { author: null, rating: null, text: "Bien" } },
+          { node: null },
+        ],
+      },
+    }), "fresha");
+    expect(reviews).toEqual([
+      { author: "Hélène T", rating: 5, text: "Top !", date: "2026-12-02T23:18:58.991Z" },
+      { author: "Anonyme", rating: null, text: "Bien", date: null },
+    ]);
   });
 });

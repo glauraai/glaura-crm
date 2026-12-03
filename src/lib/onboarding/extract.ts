@@ -887,6 +887,7 @@ type FreshaItem = {
   description?: string;
 };
 type FreshaEmployee = { name?: string; displayName?: string } | string;
+type FreshaReview = { author?: { name?: string } | null; rating?: number | null; text?: string; date?: { iso?: string } };
 type FreshaCategory = { name?: string; items?: FreshaItem[] };
 type FreshaLocation = {
   name?: string;
@@ -898,6 +899,7 @@ type FreshaLocation = {
   // Live pages ship a GraphQL connection ({ edges: [{ node: { displayName } }] });
   // older samples used a plain array.
   employeeProfiles?: FreshaEmployee[] | { edges?: Array<{ node?: FreshaEmployee }> };
+  reviews?: { edges?: Array<{ node?: FreshaReview | null }> };
   galleryDesktopLargeImages?: Array<{ url?: string } | string>;
   galleryModalDesktopLargeImages?: Array<{ url?: string } | string>;
 };
@@ -929,6 +931,20 @@ function freshaImages(loc: FreshaLocation): string[] {
     .map((g) => (typeof g === "string" ? g : g?.url))
     .filter((u): u is string => typeof u === "string" && u.length > 0);
   return [...new Set(urls)].slice(0, MAX_IMAGES);
+}
+
+/** Reviews as published on the page (a GraphQL connection), verbatim. */
+function freshaReviews(loc: FreshaLocation): TrimmedReview[] {
+  return asArray<{ node?: FreshaReview | null }>(loc.reviews?.edges)
+    .map((edge) => edge?.node)
+    .filter((r): r is FreshaReview => r != null && typeof r === "object")
+    .slice(0, MAX_REVIEWS)
+    .map((r) => ({
+      author: typeof r.author?.name === "string" && r.author.name.trim() ? r.author.name.trim() : "Anonyme",
+      rating: typeof r.rating === "number" ? r.rating : null,
+      text: typeof r.text === "string" ? r.text.trim() : "",
+      date: typeof r.date?.iso === "string" ? r.date.iso : null,
+    }));
 }
 
 function parseFresha(html: string): TrimmedSalonData {
@@ -979,7 +995,7 @@ function parseFresha(html: string): TrimmedSalonData {
     hoursLines,
     services,
     staff,
-    reviews: [],
+    reviews: freshaReviews(loc),
   };
 }
 
