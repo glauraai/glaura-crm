@@ -886,6 +886,7 @@ type FreshaItem = {
   retailPrice?: { value?: number; currency?: string };
   description?: string;
 };
+type FreshaEmployee = { name?: string; displayName?: string } | string;
 type FreshaCategory = { name?: string; items?: FreshaItem[] };
 type FreshaLocation = {
   name?: string;
@@ -894,7 +895,9 @@ type FreshaLocation = {
   address?: { shortFormatted?: string };
   workingTime?: { days?: Array<{ dayName?: string; isClosed?: boolean; values?: Array<{ value?: string }> }> };
   services?: FreshaCategory[];
-  employeeProfiles?: Array<{ name?: string } | string>;
+  // Live pages ship a GraphQL connection ({ edges: [{ node: { displayName } }] });
+  // older samples used a plain array.
+  employeeProfiles?: FreshaEmployee[] | { edges?: Array<{ node?: FreshaEmployee }> };
   galleryDesktopLargeImages?: Array<{ url?: string } | string>;
   galleryModalDesktopLargeImages?: Array<{ url?: string } | string>;
 };
@@ -958,9 +961,14 @@ function parseFresha(html: string): TrimmedSalonData {
     return `${day}: ${times}`;
   });
 
-  const staff = asArray<{ name?: string } | string>(loc.employeeProfiles)
-    .map((e) => (typeof e === "string" ? e : e?.name))
-    .filter((n): n is string => typeof n === "string" && n.trim().length > 0);
+  const profiles = loc.employeeProfiles;
+  const employees = Array.isArray(profiles)
+    ? profiles
+    : asArray<{ node?: FreshaEmployee }>(profiles?.edges).map((edge) => edge?.node);
+  const staff = employees
+    .map((e) => (typeof e === "string" ? e : e?.displayName ?? e?.name))
+    .filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+    .map((n) => n.trim());
 
   return {
     name: (loc.name ?? "").trim(),
