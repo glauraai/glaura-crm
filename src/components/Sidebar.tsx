@@ -7,13 +7,13 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
   const manager = isManagerOrAdmin(user);
   const links = [
     ["/dashboard", "Aujourd’hui", "◷"],
-    ["/ma-liste", "Ma liste", "★"],
+    ...(manager ? [["/ma-liste", "Ma liste", "★"]] : []),
     ...(manager ? [["/pilotage", "Pilotage", "◫"]] : []),
     ["/pipeline", "Pipeline", "▦"],
     ["/taches", manager ? "Suivi des actions" : "Mes tâches", "✓"],
     ["/suggestions", "Suggestions IA", "✦"],
-    ["/prospection", manager ? "Prospection" : "Mes prospects", "⌕"],
-    ["/salons", "Salons et suivi", "▤"],
+    ["/prospection", "Prospection", "⌕"],
+    ["/salons", manager ? "Salons et suivi" : "Mes prospects", "▤"],
     ["/tarifs", "Tarifs & Paiement", "€"],
     ["/remuneration", manager ? "Commissions & Paie" : "Ma rémunération", "◈"],
     ["/playbook", "Playbook", "☰"],

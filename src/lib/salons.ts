@@ -97,14 +97,14 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
   };
 }
 
-export async function getSalons(f: SalonFilters, viewer: ViewerScope) {
+export async function getSalons(f: SalonFilters, viewer: ViewerScope, pageSize = 50) {
   const where = await salonWhere(f, viewer);
   const page = Math.max(1, Math.min(100000, Number.parseInt(f.page ?? "", 10) || 1));
   const orderBy: import("@/generated/prisma/client").Prisma.SalonOrderByWithRelationInput[] =
     f.sort === "recent"
       ? [{ updatedAt: "desc" }, { id: "asc" }]
       : [{ gtmScore: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }, { id: "asc" }];
-  return prisma.salon.findMany({ where, skip: (page - 1) * 50, take: 50,
+  return prisma.salon.findMany({ where, skip: (page - 1) * pageSize, take: pageSize,
     orderBy,
     include: {
       prospect: {

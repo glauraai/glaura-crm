@@ -170,6 +170,33 @@ export async function moveOpportunityStage(fd: FormData) {
   if (returnTo) redirect(returnTo);
 }
 
+/** Rep board: moves a salon's stage, creating its opportunity first when it has none. */
+export async function moveSalonStage(fd: FormData) {
+  const user = await requireMember();
+  const salonId = z.string().min(1).parse(fd.get("salonId"));
+  const salon = await prisma.salon.findFirst({
+    where: { id: salonId, archivedAt: null, ...(isManagerOrAdmin(user) ? {} : { assignedToId: user.id }) },
+    select: { id: true, assignedToId: true, name: true, opportunities: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true } } },
+  });
+  if (!salon) throw new Error("Salon introuvable ou inaccessible.");
+
+  let opportunityId = salon.opportunities[0]?.id;
+  if (!opportunityId) {
+    const opp = await prisma.$transaction(async (tx) => {
+      const created = await tx.opportunity.create({
+        data: { salonId: salon.id, title: "Abonnement Glaura", stage: "A_CONTACTER", ownerId: salon.assignedToId ?? user.id },
+      });
+      await tx.stageTransition.create({
+        data: { opportunityId: created.id, fromStage: null, toStage: "A_CONTACTER", changedById: user.id, source: "MANUAL" },
+      });
+      return created;
+    });
+    opportunityId = opp.id;
+  }
+  fd.set("opportunityId", opportunityId);
+  await moveOpportunityStage(fd);
+}
+
 export async function reassignOpportunity(fd: FormData) {
   const admin = await requireManager();
   const opportunityId = z.string().min(1).parse(fd.get("opportunityId"));

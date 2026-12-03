@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { SalonType } from "@/generated/prisma/enums";
 import { Suspense } from "react";
 import { AvailabilityPanel } from "@/components/AvailabilityPanel";
+import { parisDay, parisTime } from "@/lib/availability";
 
 const card = "rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200";
 const TYPES: Array<{ type: SalonType; label: string }> = [
@@ -67,6 +68,13 @@ export default async function DashboardPage({
     prisma.subscriptionLine.count({ where: { createdAt: { gte: periodSince }, ...(selectedOwnerId ? { createdById: selectedOwnerId } : {}) } }),
     prisma.opportunity.aggregate({ where: { ...oppOwnerScope, stage: { not: "PERDU" }, salon: { archivedAt: null } }, _sum: { monthlyAmountEur: true } }),
   ]);
+  const todayTasks = isAdmin || !viewer
+    ? []
+    : await prisma.salesTask.findMany({
+        where: { assignedToId: viewer.id, doneAt: null, dueAt: { lt: parisTime(parisDay(now), 24) } },
+        orderBy: { dueAt: "asc" },
+        select: { id: true, title: true, dueAt: true, salon: { select: { name: true } }, prospect: { select: { name: true } } },
+      });
   const today = new Intl.DateTimeFormat("fr-FR", {
     timeZone: "Europe/Paris",
     weekday: "long",
@@ -114,6 +122,7 @@ export default async function DashboardPage({
         </div>
       )}
 
+      {isAdmin && <>
       <section className="mb-6 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -149,6 +158,7 @@ export default async function DashboardPage({
         <div className={card}><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold text-slate-950">Prochaines actions</h2><Link href="/taches" className="text-sm font-medium text-rose-700">Toutes les tâches →</Link></div><div className="divide-y divide-slate-100">{openTasks.map(task => <Link key={task.id} href="/taches" className="flex items-start justify-between gap-3 py-3"><div><p className="text-sm font-medium text-slate-900">{task.title}</p><p className="mt-1 text-xs text-slate-500">{task.salon?.name ?? task.prospect?.name ?? "Tâche interne"} · {task.assignedTo.name ?? task.assignedTo.email}</p></div><span className={`shrink-0 text-xs ${task.dueAt < new Date() ? "text-amber-700" : "text-slate-500"}`}>{frenchDate(task.dueAt)}</span></Link>)}{!openTasks.length && <p className="py-8 text-sm text-slate-500">Aucune tâche ouverte. Préparez vos prochaines actions depuis la base de prospects.</p>}</div></div>
         <div className="grid content-start gap-3"><Link href="/taches" className={card}><p className="text-sm text-slate-500">Tâches en retard</p><p className="mt-2 text-3xl font-semibold text-amber-700">{overdueCount}</p></Link>{isAdmin && <Link href="/prospection?owner=none" className={card}><p className="text-sm text-slate-500">Prospects à attribuer</p><p className="mt-2 text-3xl font-semibold text-slate-950">{noOwnerCount}</p></Link>}{session?.user && canAccessInstagram(session.user) && <Link href="/instagram" className={card}><p className="text-sm text-slate-500">Conversations Instagram à traiter</p><p className="mt-2 text-3xl font-semibold text-violet-700">{instagramCount}</p></Link>}</div>
       </section>
+      </>}
       <Suspense fallback={<div className={cn(card, "mb-6 text-sm text-slate-400")}>Chargement de l’agenda…</div>}>
         <AvailabilityPanel
           viewerEmail={session.user.email}
@@ -188,6 +198,16 @@ export default async function DashboardPage({
           }}
         />
       </Suspense>
+      {!isAdmin && (
+        <section className={cn(card, "mb-6")}>
+          <div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold text-slate-950">Tâches du jour</h2><Link href="/taches" className="text-sm font-medium text-rose-700">Toutes les tâches →</Link></div>
+          <div className="divide-y divide-slate-100">
+            {todayTasks.map(task => <Link key={task.id} href="/taches" className="flex items-start justify-between gap-3 py-3"><div><p className="text-sm font-medium text-slate-900">{task.title}</p><p className="mt-1 text-xs text-slate-500">{task.salon?.name ?? task.prospect?.name ?? "Tâche interne"}</p></div><span className={`shrink-0 text-xs ${task.dueAt < now ? "text-amber-700" : "text-slate-500"}`}>{frenchDate(task.dueAt)}</span></Link>)}
+            {!todayTasks.length && <p className="py-8 text-sm text-slate-500">Aucune tâche pour aujourd’hui. Profitez-en pour avancer vos prospects.</p>}
+          </div>
+        </section>
+      )}
+      {isAdmin && <>
       <h2 className="mb-3 text-lg font-semibold text-slate-900">Vue d’ensemble des salons</h2>
       <section className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <MetricCard dark label="Total" value={dashboard.totalSalons} href={salonHref()} />
@@ -196,7 +216,7 @@ export default async function DashboardPage({
         ))}
         <MetricCard label="Signés" value={dashboard.statusCounts.SIGNE ?? 0} href={salonHref({ status: "SIGNE" })} valueClass="text-emerald-600" />
       </section>
-
+      </>}
     </div>
   );
 }
