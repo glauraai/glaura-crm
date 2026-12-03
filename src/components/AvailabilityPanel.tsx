@@ -141,6 +141,7 @@ export async function AvailabilityPanel({
   ]);
 
   const salons: MatchableSalon[] = matchableSalonsRaw;
+  const salonOptions = salons.map((s) => ({ id: s.id, name: s.name })).sort((a, b) => a.name.localeCompare(b.name, "fr"));
 
   const rangeDays = timelineDays({ team: Boolean(team), view: agendaView, days, selectedDay });
   let eventsMap = new Map<string, EventsResult>();
@@ -351,7 +352,7 @@ export async function AvailabilityPanel({
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {meetings.map((m) => (
-              <MeetingCard key={m.key} meeting={m} showOwner={Boolean(team)} canReport={Boolean(viewerIsAdmin) || (viewerLower !== "" && m.ownerEmail.trim().toLowerCase() === viewerLower)} />
+              <MeetingCard key={m.key} meeting={m} showOwner={Boolean(team)} salonOptions={salonOptions} canReport={Boolean(viewerIsAdmin) || (viewerLower !== "" && m.ownerEmail.trim().toLowerCase() === viewerLower)} />
             ))}
           </div>
         )}
@@ -360,8 +361,8 @@ export async function AvailabilityPanel({
   );
 }
 
-function MeetingCard({ meeting, showOwner, canReport }: { meeting: DashboardMeeting; showOwner: boolean; canReport: boolean }) {
-  const reportable = canReport && Boolean(meeting.activityId) && (meeting.activityType === "VISITE" || meeting.activityType === "VISIO");
+function MeetingCard({ meeting, showOwner, canReport, salonOptions }: { meeting: DashboardMeeting; showOwner: boolean; canReport: boolean; salonOptions: Array<{ id: string; name: string }> }) {
+  const reportable = canReport && !meeting.masked && Boolean(meeting.activityId || meeting.calendarEventId);
   const timeRange = meeting.allDay ? "Toute la journée" : `${timeLabel(meeting.start)} – ${timeLabel(meeting.end)}`;
   const typeLabel = meeting.activityType
     ? (ACTIVITY_LABEL[meeting.activityType as ActivityType] ?? meeting.activityType)
@@ -469,7 +470,23 @@ function MeetingCard({ meeting, showOwner, canReport }: { meeting: DashboardMeet
         )}
       </div>
 
-      {reportable && <MeetingReport activityId={meeting.activityId!} initialReport={meeting.report ?? ""} />}
+      {reportable && (
+        <MeetingReport
+          fieldId={meeting.key}
+          activityId={meeting.activityId ?? null}
+          initialReport={meeting.report ?? ""}
+          salonId={meeting.salon?.id ?? null}
+          salonOptions={meeting.activityId || meeting.salon ? [] : salonOptions}
+          calendarRef={meeting.calendarEventId ? {
+            calendarEventId: meeting.calendarEventId,
+            ownerEmail: meeting.ownerEmail,
+            start: meeting.start.toISOString(),
+            end: meeting.end.toISOString(),
+            meetUrl: meeting.meetUrl,
+            calendarUrl: meeting.calendarUrl,
+          } : undefined}
+        />
+      )}
 
       {/* Quick actions */}
       {!meeting.isPrivate && (meeting.meetUrl || meeting.calendarUrl || meeting.salon) && (

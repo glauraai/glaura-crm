@@ -1,12 +1,24 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { analyzeMeetingReport, applyMeetingReport, type ReportDraft } from "@/lib/meetings/report-actions";
+import { analyzeMeetingReport, applyMeetingReport, ensureMeetingActivity, type CalendarMeetingRef, type ReportDraft } from "@/lib/meetings/report-actions";
 import { OPPORTUNITY_STAGES } from "@/lib/pipeline/stages";
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs";
 
-export function MeetingReport({ activityId, initialReport }: { activityId: string; initialReport: string }) {
+type Props = {
+  activityId: string | null;
+  initialReport: string;
+  /** Google event not yet linked to a CRM activity: it is created on first save. */
+  calendarRef?: CalendarMeetingRef;
+  salonId?: string | null;
+  salonOptions?: Array<{ id: string; name: string }>;
+  fieldId: string;
+};
+
+export function MeetingReport({ activityId: linkedId, initialReport, calendarRef, salonId, salonOptions = [], fieldId }: Props) {
+  const [activityId, setActivityId] = useState(linkedId);
+  const [chosenSalon, setChosenSalon] = useState(salonId ?? "");
   const [report, setReport] = useState(initialReport);
   const [draft, setDraft] = useState<ReportDraft | null>(null);
   const [hasOpportunity, setHasOpportunity] = useState(true);
@@ -25,7 +37,13 @@ export function MeetingReport({ activityId, initialReport }: { activityId: strin
   const analyze = () =>
     run(async () => {
       setMessage(null);
-      const res = await analyzeMeetingReport(activityId, report);
+      let id = activityId;
+      if (!id) {
+        if (!calendarRef || !chosenSalon) throw new Error("Choisissez le salon de ce rendez-vous.");
+        id = await ensureMeetingActivity(calendarRef, chosenSalon);
+        setActivityId(id);
+      }
+      const res = await analyzeMeetingReport(id, report);
       setDraft(res.draft);
       setHasOpportunity(res.opportunityStage !== null);
       setMessage(res.notice ?? null);
@@ -33,7 +51,7 @@ export function MeetingReport({ activityId, initialReport }: { activityId: strin
 
   const apply = () =>
     run(async () => {
-      if (!draft) return;
+      if (!draft || !activityId) return;
       setMessage(await applyMeetingReport(activityId, draft));
       setDraft(null);
     });
@@ -42,9 +60,9 @@ export function MeetingReport({ activityId, initialReport }: { activityId: strin
 
   return (
     <div className="space-y-2 border-t border-slate-200/70 pt-2.5 text-xs">
-      <label className="block font-semibold text-slate-700" htmlFor={`report-${activityId}`}>Compte rendu</label>
+      <label className="block font-semibold text-slate-700" htmlFor={`report-${fieldId}`}>Compte rendu</label>
       <textarea
-        id={`report-${activityId}`}
+        id={`report-${fieldId}`}
         value={report}
         onChange={(e) => setReport(e.target.value)}
         rows={3}
@@ -52,10 +70,16 @@ export function MeetingReport({ activityId, initialReport }: { activityId: strin
         placeholder="Ce qui s'est dit, objections, prochaine étape…"
         className={field}
       />
+      {!activityId && !salonId && (
+        <select value={chosenSalon} onChange={(e) => setChosenSalon(e.target.value)} className={field} aria-label="Salon du rendez-vous">
+          <option value="">Salon concerné…</option>
+          {salonOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      )}
       <button
         type="button"
         onClick={analyze}
-        disabled={pending || !report.trim()}
+        disabled={pending || !report.trim() || (!activityId && !chosenSalon)}
         className="rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white hover:bg-slate-700 disabled:opacity-60"
       >
         {pending && !draft ? "Analyse…" : "Analyser"}
