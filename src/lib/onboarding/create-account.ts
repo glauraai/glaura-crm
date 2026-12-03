@@ -40,6 +40,7 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getAuth, getDb } from "@/lib/firebase-admin";
 import {
   buildAgentDocs,
+  agentNamesToCreate,
   buildNamedAgentDocs,
   buildReviewDocs,
   buildSearchNameList,
@@ -341,6 +342,20 @@ async function applySubcategoryOrder(
   }
 }
 
+/** Names of the account's live agents, so a re-run doesn't recreate them. Null when unreadable. */
+async function readAgentNames(ownerId: string, warnings: string[]): Promise<string[] | null> {
+  try {
+    const snap = await getDb().collection("agents").where("ownerId", "==", ownerId).get();
+    return snap.docs
+      .filter((d) => d.get("isDeleted") !== true)
+      .map((d) => d.get("name"))
+      .filter((n): n is string => typeof n === "string");
+  } catch (error) {
+    warnings.push(`Agents skipped — existing agents lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
 /** POSTs each synthesized agent to the open `createAgent` Cloud Function. Returns the count created. */
 // Written with the admin SDK: the createAgent endpoint requires the owner's ID
 // token since 2026-10-04, which this headless pipeline does not have. Mirrors
@@ -392,6 +407,11 @@ async function writeReviews(
   try {
     const db = getDb();
     const col = db.collection("userProfile").doc(ownerId).collection("reviews");
+    // A re-run must not duplicate reviews already imported (or left by clients).
+    if (!(await col.limit(1).get()).empty) {
+      warnings.push("Reviews skipped — the account already has reviews");
+      return 0;
+    }
     let batch = db.batch();
     let inBatch = 0;
     let written = 0;
@@ -458,7 +478,10 @@ async function applyCatalogEnrichment(
   // Services.
   const { payload, variantsByServiceName } = buildServicesPayload(extract, uid);
   const serviceCount = await uploadServices(payload, warnings);
-  const created = serviceCount > 0 ? await readBackServices(uid) : [];
+  // All the account's services, not just this run's: a re-run (enrich after an
+  // extractor fix) skips existing services, and agents still need them all.
+  const allServices = await readBackServices(uid);
+  const created = serviceCount > 0 ? allServices : [];
 
   if (Object.keys(variantsByServiceName).length > 0) {
     await patchServiceVariants(created, variantsByServiceName, warnings);
@@ -476,17 +499,15 @@ async function applyCatalogEnrichment(
   }
 
   // Agents — real collaborateurs from the source page when the extractor found
-  // them, else synthesized to the target. Each agent does all services.
+  // them (minus those already on the account), else synthesized to the target.
+  // Each agent does all services.
   let agentCount = 0;
-  if (created.length > 0) {
-    const staffNames = extract.staff ?? [];
-    const targetCount = overrides?.agentCount ?? 0;
-    const agents =
-      staffNames.length > 0
-        ? buildNamedAgentDocs(staffNames, uid, timing, days, created)
-        : targetCount > 0
-          ? buildAgentDocs(targetCount, uid, timing, days, created)
-          : [];
+  const existingAgentNames = allServices.length > 0 ? await readAgentNames(uid, warnings) : null;
+  if (existingAgentNames) {
+    const names = agentNamesToCreate(extract.staff ?? [], overrides?.agentCount ?? 0, existingAgentNames);
+    const agents = names === null
+      ? buildAgentDocs(overrides?.agentCount ?? 0, uid, timing, days, allServices)
+      : buildNamedAgentDocs(names, uid, timing, days, allServices);
     if (agents.length > 0) agentCount = await createAgents(agents, warnings);
   }
 

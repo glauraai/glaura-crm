@@ -535,6 +535,32 @@ export function buildNamedAgentDocs(
   }));
 }
 
+const agentKey = (name: string) =>
+  name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+/**
+ * Which agents a (re-)run should create. Real staff names minus those the
+ * account already has, so re-running enrich adds only the missing people.
+ * Returns null when no staff was scraped and the account has no agents yet:
+ * the caller then synthesizes `targetCount` placeholder agents.
+ */
+export function agentNamesToCreate(
+  staffNames: readonly string[],
+  targetCount: number,
+  existingNames: readonly string[],
+): string[] | null {
+  const existing = new Set(existingNames.map(agentKey));
+  const seen = new Set<string>();
+  const fresh = staffNames.map((n) => n.trim()).filter((n) => {
+    const key = agentKey(n);
+    if (!key || existing.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (staffNames.some((n) => n.trim())) return fresh;
+  return targetCount > 0 && existingNames.length === 0 ? null : [];
+}
+
 export function buildAgentDocs(
   count: number,
   ownerId: string,
