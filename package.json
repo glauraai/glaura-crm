@@ -34,7 +34,8 @@
     "agents:jobs": "tsx scripts/process-agent-jobs.ts",
     "agents:worker": "tsx scripts/process-agent-jobs.ts --loop",
     "dev:setup": "tsx scripts/setup-local.ts",
-    "instagram:sync": "tsx scripts/sync-instagram-inbox.ts"
+    "instagram:sync": "tsx scripts/sync-instagram-inbox.ts",
+    "instagram:warm-leads": "tsx scripts/sync-ig-warm-leads.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",
