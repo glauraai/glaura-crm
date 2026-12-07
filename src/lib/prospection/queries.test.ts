@@ -42,3 +42,17 @@ it("filters by AI specialty, company match and sorts by AI score or revenue", as
   expect(q2.where).toMatchObject({ aiSpecialty: "nails", companyMatchStatus: "VERIFIED" });
   expect(q2.orderBy[0]).toEqual({ revenueEur: { sort: "desc", nulls: "last" } });
 });
+it("defaults to TAM v5 priority sort, groups by account head, and supports tier/account drill-down", async () => {
+  await getProspectPool({ id: "admin", role: "ADMIN" }, { tam: "S" });
+  const q1 = state.find.mock.calls[0][0];
+  expect(q1.where.tamTier).toBe("S");
+  expect(q1.where.AND).toContainEqual({ OR: [{ isAccountHead: true }, { accountKey: null }] });
+  expect(q1.orderBy[0]).toEqual({ tamPriority: { sort: "desc", nulls: "last" } });
+
+  state.find.mockClear();
+  await getProspectPool({ id: "admin", role: "ADMIN" }, { account: "G250", sort: "mrr" });
+  const q2 = state.find.mock.calls[0][0];
+  expect(q2.where.accountKey).toBe("G250");
+  expect(q2.where.AND).not.toContainEqual({ OR: [{ isAccountHead: true }, { accountKey: null }] });
+  expect(q2.orderBy[0]).toEqual({ tamMrrEur: { sort: "desc", nulls: "last" } });
+});

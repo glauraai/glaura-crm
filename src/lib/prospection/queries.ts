@@ -3,6 +3,7 @@ import { startOfDay } from "@/lib/dailyPriority";
 import { ZONES } from "@/lib/prospection/zones";
 import { AI_OWNERSHIP_LABEL, AI_SPECIALTY_LABEL, BEAUTY_NAILS_SPECIALTIES } from "@/lib/prospection/ai-score";
 import { isFitPriority } from "@/lib/gtm/fit-priority";
+import { isTamTier } from "@/lib/prospection/tam-v5";
 
 export type ZoneAvailability = {
   slug: string;
@@ -147,8 +148,16 @@ export async function getProspectPool(user: { id: string; role?: string }, filte
   const canFilterOwner = isManagerOrAdmin(user);
   const validStatuses = Object.keys(PROSPECT_STATUS_LABEL);
   const page = Math.max(1, Math.min(100000, Number.parseInt(filters.page ?? "", 10) || 1));
+  const accountKey = filters.account?.trim();
+  const showAllSites = filters.view === "all" || Boolean(accountKey);
   const where: import("@/generated/prisma/client").Prisma.ProspectWhereInput = {
-    AND: [prospectScope(user), ...(filters.owner && filters.owner !== "none" && canFilterOwner ? [{ OR: [{ assignedToId: filters.owner }, { assignedToId: null, tournee: { assignedToId: filters.owner } }] }] : [])],
+    AND: [
+      prospectScope(user),
+      ...(filters.owner && filters.owner !== "none" && canFilterOwner ? [{ OR: [{ assignedToId: filters.owner }, { assignedToId: null, tournee: { assignedToId: filters.owner } }] }] : []),
+      ...(!showAllSites ? [{ OR: [{ isAccountHead: true }, { accountKey: null }] }] : []),
+    ],
+    ...(accountKey ? { accountKey } : {}),
+    ...(filters.tam && isTamTier(filters.tam) ? { tamTier: filters.tam } : {}),
     ...(filters.status && validStatuses.includes(filters.status) ? { status: filters.status as import("@/generated/prisma/enums").ProspectStatus } : {}),
     ...(filters.zone ? { zone: filters.zone } : {}),
     ...(filters.platform === "both" ? { treatwellUrl: { not: null }, planityUrl: { not: null }, dualPlatformCheckedAt: { not: null } } : {}),
@@ -161,14 +170,18 @@ export async function getProspectPool(user: { id: string; role?: string }, filte
     ...(filters.ownership && filters.ownership in AI_OWNERSHIP_LABEL ? { aiOwnership: filters.ownership } : {}),
     ...(filters.company === "VERIFIED" ? { companyMatchStatus: "VERIFIED" } : filters.company === "PUBLISHED" ? { revenueStatus: "PUBLISHED" } : {}),
     ...(filters.gtm && isFitPriority(filters.gtm) ? { gtmPriority: filters.gtm } : {}),
-    ...(filters.q?.trim() ? { OR: ["name", "city", "address", "instagram", "legalEntity", "siren", "phone", "email", "contactName"].map(key => ({ [key]: { contains: filters.q!.trim().slice(0, 200), mode: "insensitive" } })) } : {}),
+    ...(filters.q?.trim() ? { OR: ["name", "accountName", "accountKey", "city", "address", "instagram", "legalEntity", "siren", "phone", "email", "contactName"].map(key => ({ [key]: { contains: filters.q!.trim().slice(0, 200), mode: "insensitive" } })) } : {}),
   };
   const orderBy: import("@/generated/prisma/client").Prisma.ProspectOrderByWithRelationInput[] =
     filters.sort === "ai_score"
       ? [{ aiScore: { sort: "desc", nulls: "last" } }, { gtmScore: { sort: "desc", nulls: "last" } }, { reviewCount: "desc" }, { id: "asc" }]
       : filters.sort === "revenue"
         ? [{ revenueEur: { sort: "desc", nulls: "last" } }, { gtmScore: { sort: "desc", nulls: "last" } }, { id: "asc" }]
-        : [{ gtmScore: { sort: "desc", nulls: "last" } }, { aiScore: { sort: "desc", nulls: "last" } }, { tier: "desc" }, { updatedAt: "desc" }, { id: "asc" }];
+        : filters.sort === "gtm"
+          ? [{ gtmScore: { sort: "desc", nulls: "last" } }, { aiScore: { sort: "desc", nulls: "last" } }, { tier: "desc" }, { updatedAt: "desc" }, { id: "asc" }]
+          : filters.sort === "mrr"
+            ? [{ tamMrrEur: { sort: "desc", nulls: "last" } }, { tamPriority: { sort: "desc", nulls: "last" } }, { id: "asc" }]
+            : [{ tamPriority: { sort: "desc", nulls: "last" } }, { tamFitScore: { sort: "desc", nulls: "last" } }, { gtmScore: { sort: "desc", nulls: "last" } }, { aiScore: { sort: "desc", nulls: "last" } }, { tier: "desc" }, { id: "asc" }];
   const [total, available, assigned, rows] = await Promise.all([
     prisma.prospect.count({ where }),
     prisma.prospect.count({ where: { ...prospectScope(user), status: "NOUVEAU" } }),
