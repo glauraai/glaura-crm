@@ -1,4 +1,4 @@
-export type GtmPriority = "A" | "B" | "C" | "A_QUALIFIER" | "CHAINE" | "HORS_CIBLE" | "EXCLU";
+export type GtmPriority = "S" | "S_A_SOURCER" | "A" | "B" | "C" | "D" | "A_QUALIFIER" | "CHAINE" | "HORS_CIBLE" | "EXCLU";
 
 export const SALES_ANGLES = [
   "Acquisition et conversion",
@@ -325,12 +325,18 @@ export function scoreAccountGtm1Bis(input: GtmScoreInput): GtmScoreResult {
 
 export function gtmPriorityBadgeStyle(priority: string | null | undefined): string {
   switch (priority) {
+    case "S":
+      return "bg-amber-100 text-amber-900 border border-amber-300";
+    case "S_A_SOURCER":
+      return "bg-orange-100 text-orange-900 border border-orange-300";
     case "A":
       return "bg-rose-100 text-rose-800";
     case "B":
       return "bg-amber-100 text-amber-800";
     case "C":
       return "bg-sky-100 text-sky-800";
+    case "D":
+      return "bg-zinc-100 text-zinc-700";
     case "A_QUALIFIER":
       return "bg-indigo-100 text-indigo-800";
     case "CHAINE":

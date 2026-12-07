@@ -2,10 +2,9 @@ import { prisma } from "@/lib/db";
 import { activeDailyPriorityDateFilter } from "@/lib/dailyPriority";
 import { phoneSearchTerm } from "@/lib/phone";
 import { isManagerOrAdmin } from "@/lib/roles";
-import { buildChannelWhere, buildOriginWhere } from "@/lib/salons-filter";
+import { buildChannelWhere, buildGtmWhere, buildOriginWhere } from "@/lib/salons-filter";
 import { buildRecentSalonItems, RECENT_SALONS_LIMIT } from "@/lib/recent-salons";
 import { LeadSource, Metier, SalonStatus, SalonType } from "@/generated/prisma/enums";
-import { isFitPriority } from "@/lib/gtm/fit-priority";
 
 export type ViewerScope = {
   id: string;
@@ -66,9 +65,11 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
   const phoneMatchIds = phoneTerm ? await salonIdsMatchingPhone(phoneTerm) : [];
   const originClause = buildOriginWhere(f.origin);
   const channelClause = buildChannelWhere(f.channel);
+  const gtmClause = buildGtmWhere(f.gtm);
   const andClauses: import("@/generated/prisma/client").Prisma.SalonWhereInput[] = [];
   if (originClause) andClauses.push(originClause);
   if (channelClause) andClauses.push(channelClause);
+  if (gtmClause) andClauses.push(gtmClause);
   if (q) {
     andClauses.push({
       OR: [
@@ -88,7 +89,6 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
     ...(f.status && Object.values(SalonStatus).includes(f.status as SalonStatus) ? { status: f.status as SalonStatus } : {}),
     ...(f.metier && Object.values(Metier).includes(f.metier as Metier) ? { metier: { has: f.metier as Metier } } : {}),
     ...(f.type && Object.values(SalonType).includes(f.type as SalonType) ? { type: f.type as SalonType } : {}),
-    ...(f.gtm && isFitPriority(f.gtm) ? { gtmPriority: f.gtm } : {}),
     ...(ownerId === "none" ? { assignedToId: null } : ownerId ? { assignedToId: ownerId } : {}),
     ...(f.arr ? { arrondissement: f.arr } : {}),
     ...(!originClause && f.source && Object.values(LeadSource).includes(f.source as LeadSource) ? { source: f.source as LeadSource } : {}),

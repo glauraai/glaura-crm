@@ -3,6 +3,7 @@ import { METIER_LABEL, METIER_ORDER, STATUS_LABEL, STATUS_ORDER } from "@/lib/la
 import {
   CHANNEL_FILTER_LABELS,
   GTM_FILTER_LABELS,
+  GTM_FILTER_ORDER,
   isWebsiteOrigin,
   ORIGIN_LABELS,
   type AcquisitionChannelFilterKey,
@@ -194,6 +195,13 @@ export function PipelineFilters({
           Site web (/pro, /laura, rappel)
         </Chip>
         <Chip
+          active={activeOrigin === "instagram"}
+          tone="website"
+          href={buildHref(params, { origin: activeOrigin === "instagram" ? undefined : "instagram", channel: undefined, source: undefined })}
+        >
+          Instagram DM
+        </Chip>
+        <Chip
           active={activeOrigin === "scrape"}
           href={buildHref(params, { origin: activeOrigin === "scrape" ? undefined : "scrape", channel: undefined, source: undefined })}
         >
@@ -275,12 +283,12 @@ export function PipelineFilters({
         ))}
       </FilterRow>
 
-      {/* 3. Priorité GTM 1 bis */}
-      <FilterRow label="Priorité GTM" hint="Score auto /100">
+      {/* 3. Priorité GTM (TAM v5) */}
+      <FilterRow label="Priorité GTM" hint="Scoring TAM v5 (/100)">
         <Chip active={!params.gtm} href={buildHref(params, { gtm: undefined })}>
           Toutes
         </Chip>
-        {(["A", "B", "C", "CHAINE"] as const).map((g) => (
+        {GTM_FILTER_ORDER.map((g) => (
           <Chip key={g} active={params.gtm === g} href={toggleHref(params, "gtm", g)}>
             {GTM_FILTER_LABELS[g]}
           </Chip>
