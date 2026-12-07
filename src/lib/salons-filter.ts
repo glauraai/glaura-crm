@@ -1,10 +1,12 @@
 import type { Prisma } from "@/generated/prisma/client";
+import { isFitPriority } from "@/lib/gtm/fit-priority";
 
 export type SalonOriginKey =
   | "website"
   | "website_pro"
   | "website_laura"
   | "website_callback"
+  | "instagram"
   | "scrape"
   | "import"
   | "airtable";
@@ -14,6 +16,7 @@ export const ORIGIN_LABELS: Record<SalonOriginKey, string> = {
   website_pro: "Site web · /pro",
   website_laura: "Site web · /laura",
   website_callback: "Site web · Demande de rappel",
+  instagram: "Instagram DM",
   scrape: "Prospection",
   import: "Import CSV",
   airtable: "Airtable",
@@ -86,6 +89,13 @@ export function buildOriginWhere(origin: string | undefined): Prisma.SalonWhereI
           { priorityLabel: { contains: "Lead entrant", mode: "insensitive" } },
         ],
       };
+    case "instagram":
+      return {
+        OR: [
+          { sourceLabel: { contains: "Instagram", mode: "insensitive" } },
+          { instagramConversations: { some: {} } },
+        ],
+      };
     case "scrape":
       return { source: "SCRAPE" };
     case "import":
@@ -108,9 +118,10 @@ export function buildOriginWhere(origin: string | undefined): Prisma.SalonWhereI
   }
 }
 
-export const GTM_FILTER_ORDER = ["S", "S_A_SOURCER", "A", "B", "C", "D"] as const;
+export const GTM_FILTER_ORDER = ["S_A", "S", "S_A_SOURCER", "A", "B", "C", "D"] as const;
 
 export const GTM_FILTER_LABELS: Record<string, string> = {
+  S_A: "S + A · Prioritaires",
   S: "S · Stratégique",
   S_A_SOURCER: "S à sourcer",
   A: "A · Prioritaire",
@@ -118,6 +129,13 @@ export const GTM_FILTER_LABELS: Record<string, string> = {
   C: "C · Produit",
   D: "D · Self-serve",
 };
+
+export function buildGtmWhere(gtm: string | undefined): Prisma.SalonWhereInput | null {
+  if (!gtm) return null;
+  if (gtm === "S_A") return { gtmPriority: { in: ["S", "S_A_SOURCER", "A"] } };
+  if (isFitPriority(gtm)) return { gtmPriority: gtm };
+  return null;
+}
 
 export type AcquisitionChannelFilterKey = "ads" | "organic";
 

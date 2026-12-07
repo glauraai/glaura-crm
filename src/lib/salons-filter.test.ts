@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChannelWhere, buildOriginWhere, isWebsiteOrigin, safeSalonsBackHref } from "./salons-filter";
+import { buildChannelWhere, buildGtmWhere, buildOriginWhere, isWebsiteOrigin, safeSalonsBackHref } from "./salons-filter";
 
 describe("salons-filter website & provenance clauses", () => {
   it("validates safeSalonsBackHref and blocks external URLs", () => {
@@ -41,5 +41,16 @@ describe("salons-filter website & provenance clauses", () => {
     expect(buildChannelWhere("organic")).toEqual({ acquisitionChannel: "ORGANIC" });
     expect(buildChannelWhere("other")).toBeNull();
     expect(buildChannelWhere(undefined)).toBeNull();
+  });
+
+  it("builds Instagram DM provenance filter and TAM v5 S+A priority filter", () => {
+    const igWhere = buildOriginWhere("instagram");
+    expect(JSON.stringify(igWhere)).toContain("Instagram");
+    expect(JSON.stringify(igWhere)).toContain("instagramConversations");
+
+    expect(buildGtmWhere("S_A")).toEqual({ gtmPriority: { in: ["S", "S_A_SOURCER", "A"] } });
+    expect(buildGtmWhere("S")).toEqual({ gtmPriority: "S" });
+    expect(buildGtmWhere("D")).toEqual({ gtmPriority: "D" });
+    expect(buildGtmWhere("invalid")).toBeNull();
   });
 });

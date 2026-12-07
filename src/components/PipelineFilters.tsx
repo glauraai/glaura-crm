@@ -195,6 +195,13 @@ export function PipelineFilters({
           Site web (/pro, /laura, rappel)
         </Chip>
         <Chip
+          active={activeOrigin === "instagram"}
+          tone="website"
+          href={buildHref(params, { origin: activeOrigin === "instagram" ? undefined : "instagram", channel: undefined, source: undefined })}
+        >
+          Instagram DM
+        </Chip>
+        <Chip
           active={activeOrigin === "scrape"}
           href={buildHref(params, { origin: activeOrigin === "scrape" ? undefined : "scrape", channel: undefined, source: undefined })}
         >
