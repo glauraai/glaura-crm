@@ -2,31 +2,37 @@
 // prospects. The score itself lives in fit-score.ts; this file only holds the
 // labels, ordering and thresholds that pages, scripts and queries share.
 
-export const FIT_PRIORITIES = ["A", "B", "C", "A_QUALIFIER", "CHAINE", "HORS_CIBLE", "EXCLU"] as const;
+export const FIT_PRIORITIES = ["S", "S_A_SOURCER", "A", "B", "C", "D", "A_QUALIFIER", "CHAINE", "HORS_CIBLE", "EXCLU"] as const;
 export type FitPriority = (typeof FIT_PRIORITIES)[number];
 
 // Priorities a commercial can work. Everything else is routed elsewhere
 // (founders for chains, nobody for hors cible, onboarding for clients).
-export const WORKABLE_PRIORITIES: readonly FitPriority[] = ["A", "B", "A_QUALIFIER", "C"];
+export const WORKABLE_PRIORITIES: readonly FitPriority[] = ["S", "S_A_SOURCER", "A", "B", "A_QUALIFIER", "C", "D"];
 
 // Priorities a commercial may claim from the shared pool: the best accounts only.
-export const CLAIMABLE_PRIORITIES: readonly FitPriority[] = ["A", "B"];
+export const CLAIMABLE_PRIORITIES: readonly FitPriority[] = ["S", "A", "B"];
 
 // Lower rank = worked first.
 export const FIT_PRIORITY_RANK: Record<FitPriority, number> = {
-  A: 0,
-  B: 1,
-  A_QUALIFIER: 2,
-  C: 3,
-  CHAINE: 4,
-  HORS_CIBLE: 5,
-  EXCLU: 6,
+  S: 0,
+  S_A_SOURCER: 1,
+  A: 2,
+  B: 3,
+  A_QUALIFIER: 4,
+  C: 5,
+  D: 6,
+  CHAINE: 7,
+  HORS_CIBLE: 8,
+  EXCLU: 9,
 };
 
 export const FIT_PRIORITY_LABEL: Record<FitPriority, string> = {
-  A: "Priorité A",
-  B: "Priorité B",
-  C: "Priorité C",
+  S: "S · Stratégique",
+  S_A_SOURCER: "S à sourcer",
+  A: "A · Prioritaire",
+  B: "B · Assisté",
+  C: "C · Produit",
+  D: "D · Self-serve",
   A_QUALIFIER: "À qualifier",
   CHAINE: "Chaîne",
   HORS_CIBLE: "Hors cible",

@@ -3,6 +3,7 @@ import { METIER_LABEL, METIER_ORDER, STATUS_LABEL, STATUS_ORDER } from "@/lib/la
 import {
   CHANNEL_FILTER_LABELS,
   GTM_FILTER_LABELS,
+  GTM_FILTER_ORDER,
   isWebsiteOrigin,
   ORIGIN_LABELS,
   type AcquisitionChannelFilterKey,
@@ -275,12 +276,12 @@ export function PipelineFilters({
         ))}
       </FilterRow>
 
-      {/* 3. Priorité GTM 1 bis */}
-      <FilterRow label="Priorité GTM" hint="Score auto /100">
+      {/* 3. Priorité GTM (TAM v5) */}
+      <FilterRow label="Priorité GTM" hint="Scoring TAM v5 (/100)">
         <Chip active={!params.gtm} href={buildHref(params, { gtm: undefined })}>
           Toutes
         </Chip>
-        {(["A", "B", "C", "CHAINE"] as const).map((g) => (
+        {GTM_FILTER_ORDER.map((g) => (
           <Chip key={g} active={params.gtm === g} href={toggleHref(params, "gtm", g)}>
             {GTM_FILTER_LABELS[g]}
           </Chip>

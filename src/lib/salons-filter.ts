@@ -108,11 +108,15 @@ export function buildOriginWhere(origin: string | undefined): Prisma.SalonWhereI
   }
 }
 
+export const GTM_FILTER_ORDER = ["S", "S_A_SOURCER", "A", "B", "C", "D"] as const;
+
 export const GTM_FILTER_LABELS: Record<string, string> = {
-  A: "A · Prioritaire (≥ 70)",
-  B: "B · Potentiel (45–69)",
-  C: "C · Nurture (< 45)",
-  CHAINE: "Chaînes / Franchises",
+  S: "S · Stratégique",
+  S_A_SOURCER: "S à sourcer",
+  A: "A · Prioritaire",
+  B: "B · Assisté",
+  C: "C · Produit",
+  D: "D · Self-serve",
 };
 
 export type AcquisitionChannelFilterKey = "ads" | "organic";
