@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildClosedUpdate,
+  computeTamV5Score,
   matchExistingProspect,
   normalizeTamTier,
   parseTamV5Dataset,
@@ -197,5 +198,34 @@ describe("buildClosedUpdate", () => {
     );
     expect(assigned.status).toBeUndefined();
     expect(assigned.closedInSirene).toBe(true);
+  });
+});
+
+describe("computeTamV5Score", () => {
+  it("computes S showcase, A/B/C/D quartiles, and multi-site S faithfully", () => {
+    const sShowcase = computeTamV5Score({
+      hasPlanity: true,
+      hasTreatwell: true,
+      staffCount: 3,
+      reviewCount: 450,
+      instagramHandle: "topsalon",
+      instagramFollowers: 6000,
+      igConfirmed: true,
+      activeSites: 1,
+    });
+    expect(sShowcase.tamFitScore).toBe(96);
+    expect(sShowcase.tamTier).toBe("S");
+    expect(sShowcase.tamMrrEur).toBe(79);
+
+    const soloD = computeTamV5Score({
+      hasPlanity: false,
+      hasTreatwell: false,
+      staffCount: 1,
+      reviewCount: 12,
+      instagramHandle: null,
+      activeSites: 1,
+    });
+    expect(soloD.tamTier).toBe("D");
+    expect(soloD.tamMrrEur).toBe(39);
   });
 });

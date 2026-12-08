@@ -580,3 +580,99 @@ export function mergeZoneClientIntoTam(
   }
   return { enrichedCount, extraRows };
 }
+
+export type TamV5ScoreInput = {
+  hasPlanity: boolean;
+  hasTreatwell: boolean;
+  hasFresha?: boolean;
+  hasOtherBooking?: boolean;
+  staffCount?: number | null;
+  reviewCount?: number | null;
+  instagramHandle?: string | null;
+  instagramFollowers?: number | null;
+  igConfirmed?: boolean;
+  activeSites?: number | null;
+};
+
+export type TamV5ScoreResult = {
+  tamTier: TamTier;
+  tamFitScore: number;
+  tamPriority: number;
+  tamMrrEur: number;
+  tamTargetOffer: string;
+};
+
+// Exact 2026-12-07 IDF quartile priority cutoffs from glaura_salons_IDF_scores_v5_2026-12-07.csv
+const QUARTILE_A_MIN = 64.8;
+const QUARTILE_B_MIN = 51.4;
+const QUARTILE_C_MIN = 27.3;
+
+export function computeTamV5Score(input: TamV5ScoreInput): TamV5ScoreResult {
+  const sites = Math.max(1, input.activeSites ?? 1);
+  const staff = input.staffCount ?? null;
+  const reviews = input.reviewCount ?? 0;
+  const isTeam3Plus = staff != null && staff >= 3;
+  const isTeam2Plus = staff != null && staff >= 2;
+  const price = isTeam2Plus ? 79 : 39;
+  const tamMrrEur = Math.round(sites * price);
+  const tamTargetOffer = isTeam2Plus ? "Salon équipe (79 €)" : "Studio solo (39 €)";
+
+  // 1. Booking / Sync (max 30)
+  let ptsRes = 0;
+  if (input.hasPlanity && input.hasTreatwell) ptsRes = 30;
+  else if (input.hasPlanity || input.hasTreatwell) ptsRes = input.hasFresha ? 24 : 22;
+  else if (input.hasFresha || input.hasOtherBooking) ptsRes = 10;
+
+  // 2. Team >= 2 (max 25)
+  let ptsEq = 0;
+  if (isTeam3Plus) ptsEq = 25;
+  else if (isTeam2Plus) ptsEq = 20;
+  else if (staff == null && reviews >= 150) ptsEq = 10;
+
+  // 3. Reviews (max 25)
+  let ptsAv = 0;
+  if (reviews >= 400) ptsAv = 25;
+  else if (reviews >= 150) ptsAv = 18;
+  else if (reviews >= 50) ptsAv = 10;
+  else if (reviews > 0) ptsAv = 4;
+
+  // 4. Active Instagram (max 20)
+  const hasIg = Boolean((input.instagramHandle ?? "").trim());
+  const igConfirmed = hasIg && (input.igConfirmed ?? true);
+  const fIg = input.instagramFollowers ?? null;
+  let ptsIg = 0;
+  if (igConfirmed) {
+    let p = 10;
+    if (fIg != null) {
+      p += fIg >= 4875 ? 6 : fIg >= 1442 ? 5 : fIg >= 507 ? 3 : 1;
+    }
+    ptsIg = Math.max(0, Math.min(20, p));
+  }
+
+  const tamFitScore = Math.max(0, Math.min(100, ptsRes + ptsEq + ptsAv + ptsIg));
+  let bonus = 1.0;
+  if (igConfirmed && fIg != null) {
+    if (fIg >= 5000) bonus += 0.25;
+    else if (fIg >= 2000) bonus += 0.15;
+    else if (fIg >= 500) bonus += 0.05;
+  }
+  if (input.hasPlanity && input.hasTreatwell) bonus += 0.10;
+  const tamPriority = Math.round(tamMrrEur * (tamFitScore / 100) * bonus * 10) / 10;
+
+  const hasData = reviews > 0 || input.hasPlanity || input.hasTreatwell || Boolean(input.hasFresha) || Boolean(input.hasOtherBooking);
+  const mrrOk = tamMrrEur >= 200;
+  const vitrineOk =
+    isTeam2Plus &&
+    tamFitScore >= 75 &&
+    ((igConfirmed && (fIg ?? 0) >= 5000) || (reviews >= 1000 && input.hasPlanity && input.hasTreatwell));
+
+  let tamTier: TamTier;
+  if (mrrOk && !hasData) tamTier = "S_A_SOURCER";
+  else if ((mrrOk && tamFitScore >= 50) || vitrineOk) tamTier = "S";
+  else if (tamPriority >= QUARTILE_A_MIN) tamTier = "A";
+  else if (tamPriority >= QUARTILE_B_MIN) tamTier = "B";
+  else if (tamPriority >= QUARTILE_C_MIN) tamTier = "C";
+  else tamTier = "D";
+
+  return { tamTier, tamFitScore, tamPriority, tamMrrEur, tamTargetOffer };
+}
