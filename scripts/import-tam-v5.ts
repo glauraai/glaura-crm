@@ -6,11 +6,14 @@ import {
   buildClosedUpdate,
   buildExistingProspectIndex,
   matchExistingProspect,
+  mergeZoneClientIntoTam,
   normalizeAddressKey,
   parseTamV5Dataset,
+  parseZoneClientCsv,
   TAM_TIERS,
   type ExistingProspectLite,
   type TamEstablishmentRow,
+  type ZoneClientRow,
 } from "@/lib/prospection/tam-v5";
 import { tierForProspect } from "@/lib/prospection/tier";
 import { loadCrmIndex } from "@/lib/prospection/upsert";
@@ -54,12 +57,14 @@ async function main() {
   const prospectionPath = findLatest(dir, "prospection_S_a_D_IDF_");
   const salonsSPath = findLatest(dir, "salons_comptes_S_IDF_");
   const fermesPath = findLatest(dir, "etablissements_fermes_IDF_");
+  const zoneClientPath = findLatest(dir, "zone_client_merged");
 
   console.log("Reading TAM v5 CSVs:");
   console.log("  scores:     ", scoresPath);
   console.log("  prospection:", prospectionPath ?? "(none)");
   console.log("  salons S:   ", salonsSPath ?? "(none)");
   console.log("  fermes:     ", fermesPath ?? "(none)");
+  console.log("  zone client:", zoneClientPath ?? "(none)");
 
   const dataset = parseTamV5Dataset({
     scoresCsv: readFileSync(scoresPath, "utf8"),
@@ -67,6 +72,16 @@ async function main() {
     salonsSCsv: salonsSPath ? readFileSync(salonsSPath, "utf8") : undefined,
     fermesCsv: fermesPath ? readFileSync(fermesPath, "utf8") : undefined,
   });
+
+  let extraZoneRows: ZoneClientRow[] = [];
+  if (zoneClientPath) {
+    const zoneRows = parseZoneClientCsv(readFileSync(zoneClientPath, "utf8"));
+    const merged = mergeZoneClientIntoTam(dataset.establishments, zoneRows);
+    extraZoneRows = merged.extraRows;
+    console.log(
+      `\nZone Client merge (${zoneRows.length} rows): enriched ${merged.enrichedCount} TAM v5 rows, ${extraZoneRows.length} actionable extra salons queued.`,
+    );
+  }
 
   const byTier = new Map<string, { rows: number; heads: number }>();
   for (const tier of TAM_TIERS) byTier.set(tier, { rows: 0, heads: 0 });
@@ -136,10 +151,36 @@ async function main() {
     const closedNouveau = closedMatches.filter((m) => m.existing.status === "NOUVEAU").length;
     const closedProtected = closedMatches.length - closedNouveau;
 
+    const zoneToUpdate: { existing: ExistingProspectLite; row: ZoneClientRow }[] = [];
+    const zoneToCreate: ZoneClientRow[] = [];
+    for (const z of extraZoneRows) {
+      const match = matchExistingProspect(
+        {
+          siret: null,
+          siren: null,
+          name: z.name,
+          postalCode: z.postalCode,
+          address: z.address,
+          planityUrl: z.planityUrl,
+          treatwellUrl: z.treatwellUrl,
+          sourceUrl: z.sourceUrl,
+        },
+        index,
+      );
+      if (match && !matchedIds.has(match.id)) {
+        matchedIds.add(match.id);
+        zoneToUpdate.push({ existing: match, row: z });
+      } else if (!match) {
+        zoneToCreate.push(z);
+      }
+    }
+
     console.log(`\nCRM DB comparison (${existingRows.length} existing prospects):`);
-    console.log(`  would update existing: ${toUpdate.length}`);
-    console.log(`  would create new:      ${toCreate.length}`);
-    console.log(`  closed matches:        ${closedMatches.length} (${closedNouveau} NOUVEAU -> ECARTE, ${closedProtected} active/assigned protected)`);
+    console.log(`  TAM v5 would update existing: ${toUpdate.length}`);
+    console.log(`  TAM v5 would create new:      ${toCreate.length}`);
+    console.log(`  Zone extra would update:      ${zoneToUpdate.length}`);
+    console.log(`  Zone extra would create new:  ${zoneToCreate.length}`);
+    console.log(`  closed matches:               ${closedMatches.length} (${closedNouveau} NOUVEAU -> ECARTE, ${closedProtected} active/assigned protected)`);
 
     if (!apply) {
       console.log("\n[DRY RUN] No changes written. Re-run with --apply to commit.");
@@ -272,7 +313,84 @@ async function main() {
       }
     }
 
-    // 3. Flag / discard closed establishments
+    // 3. Upsert actionable extra Zone Client salons
+    for (let i = 0; i < zoneToUpdate.length; i += chunkSize) {
+      const chunk = zoneToUpdate.slice(i, i + chunkSize);
+      await prisma.$transaction(
+        chunk.map(({ existing, row }) =>
+          prisma!.prospect.update({
+            where: { id: existing.id },
+            data: {
+              phone: existing.phone ?? row.phone,
+              email: existing.email ?? row.email,
+              contactName: existing.contactName ?? row.contactName,
+              instagram: existing.instagram ?? row.instagram,
+              planityUrl: existing.planityUrl ?? claimUniqueUrl(row.planityUrl, usedPlanityUrls, existing.planityUrl),
+              treatwellUrl: existing.treatwellUrl ?? claimUniqueUrl(row.treatwellUrl, usedTreatwellUrls, existing.treatwellUrl),
+              zone: row.zone ?? undefined,
+              notes: existing.notes ?? row.notes,
+              metiers: [...new Set([...existing.metiers, ...row.metiers])],
+              lastSeenAt: now,
+            },
+          }),
+        ),
+      );
+    }
+    for (let i = 0; i < zoneToCreate.length; i += chunkSize) {
+      const chunk = zoneToCreate.slice(i, i + chunkSize);
+      await prisma.$transaction(
+        chunk.map((row, offset) => {
+          let sourceUrl = row.sourceUrl;
+          if (usedSourceUrls.has(sourceUrl)) {
+            sourceUrl = `zone-client://${row.postalCode}/${i + offset}`;
+          }
+          usedSourceUrls.add(sourceUrl);
+          const planityUrl = claimUniqueUrl(row.planityUrl, usedPlanityUrls);
+          const treatwellUrl = claimUniqueUrl(row.treatwellUrl, usedTreatwellUrls);
+          const matchedSalonId = matchCrmSalon(
+            {
+              name: row.name,
+              postalCode: row.postalCode,
+              sourceUrl: normalizeBookingUrl(planityUrl ?? treatwellUrl ?? sourceUrl) ?? sourceUrl,
+            },
+            crmIndex,
+          );
+          return prisma!.prospect.create({
+            data: {
+              name: row.name,
+              zone: row.zone,
+              metiers: row.metiers,
+              address: row.address,
+              postalCode: row.postalCode,
+              city: row.city,
+              source: "IMPORT",
+              sourceUrl,
+              planityUrl,
+              treatwellUrl,
+              website: row.website,
+              rating: row.rating,
+              reviewCount: row.reviewCount,
+              instagram: row.instagram,
+              igStatus: row.instagram ? "CONFIRME" : "A_FAIRE",
+              tier: tierForProspect({ instagramFollowers: null }),
+              phone: row.phone,
+              email: row.email,
+              contactName: row.contactName,
+              notes: row.notes,
+              status: matchedSalonId ? "DEJA_CRM" : "NOUVEAU",
+              matchedSalonId,
+              firstSeenAt: now,
+              lastSeenAt: now,
+            },
+          });
+        }),
+      );
+      if ((i + chunk.length) % 500 === 0 || i + chunk.length === zoneToCreate.length) {
+        console.log(`Created ${i + chunk.length}/${zoneToCreate.length} extra Zone Client prospects`);
+      }
+    }
+
+    // 4. Flag / discard closed establishments
     for (let i = 0; i < closedMatches.length; i += chunkSize) {
       const chunk = closedMatches.slice(i, i + chunkSize);
       await prisma.$transaction(
