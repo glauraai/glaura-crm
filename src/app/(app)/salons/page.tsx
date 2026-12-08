@@ -74,8 +74,6 @@ export default async function SalonsPage({
         )}
         <Link href={href({ sort: "rank", page: "1" })} className={`rounded-lg border px-3 py-2 font-medium ${sp.sort !== "recent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}>Tri par score TAM</Link>
         <Link href={href({ sort: "recent", page: "1" })} className={`rounded-lg border px-3 py-2 font-medium ${sp.sort === "recent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}>Plus récents</Link>
-        <Link href={href({ view: "table", page: "1" })} className="rounded-lg border border-slate-200 bg-white px-3 py-2">Vue tableau</Link>
-        <Link href={href({ view: "cards", page: "1" })} className="rounded-lg border border-slate-200 bg-white px-3 py-2">Vue fiches</Link>
       </div>
       {isReadOnlyBrowse && (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
