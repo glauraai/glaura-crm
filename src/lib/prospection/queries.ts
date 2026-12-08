@@ -157,7 +157,7 @@ export async function getProspectPool(user: { id: string; role?: string }, filte
       ...(!showAllSites ? [{ OR: [{ isAccountHead: true }, { accountKey: null }] }] : []),
     ],
     ...(accountKey ? { accountKey } : {}),
-    ...(filters.tam && isTamTier(filters.tam) ? { tamTier: filters.tam } : {}),
+    ...(filters.tam === "S_A" ? { tamTier: { in: ["S", "S_A_SOURCER", "A"] } } : filters.tam && isTamTier(filters.tam) ? { tamTier: filters.tam } : {}),
     ...(filters.status && validStatuses.includes(filters.status) ? { status: filters.status as import("@/generated/prisma/enums").ProspectStatus } : {}),
     ...(filters.zone ? { zone: filters.zone } : {}),
     ...(filters.platform === "both" ? { treatwellUrl: { not: null }, planityUrl: { not: null }, dualPlatformCheckedAt: { not: null } } : {}),
