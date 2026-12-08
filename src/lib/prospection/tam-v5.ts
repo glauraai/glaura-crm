@@ -464,3 +464,119 @@ export function buildClosedUpdate(
   }
   return { closedInSirene: true };
 }
+
+export type ZoneClientRow = {
+  name: string;
+  postalCode: string;
+  city: string | null;
+  address: string | null;
+  metiers: Metier[];
+  phone: string | null;
+  email: string | null;
+  contactName: string | null;
+  instagram: string | null;
+  website: string | null;
+  planityUrl: string | null;
+  treatwellUrl: string | null;
+  reviewCount: number;
+  rating: number | null;
+  zonesTags: string | null;
+  notes: string | null;
+  zone: string | null;
+  sourceUrl: string;
+};
+
+export function parseZoneClientCsv(csvText: string): ZoneClientRow[] {
+  const out: ZoneClientRow[] = [];
+  for (const rec of rowsToRecords(csvText)) {
+    const name = cleanStr(rec["salon"]);
+    const postalCode = cleanStr(rec["cp"]);
+    if (!name || !postalCode) continue;
+    const phone = cleanStr(rec["mobile"]) ?? cleanStr(rec["telephone"]);
+    const email = cleanStr(rec["email"]);
+    const instagram = cleanStr(rec["instagram"]) ? normalizeInstagramHandle(rec["instagram"]) : null;
+    const resa = cleanStr(rec["resa"]);
+    const planityUrl = resa && resa.includes("planity.com") ? resa : null;
+    const treatwellUrl = resa && resa.includes("treatwell.fr") ? resa : null;
+    const website = cleanStr(rec["site"]) ?? (resa && !planityUrl && !treatwellUrl && resa.startsWith("http") ? resa : null);
+    const zonesTags = cleanStr(rec["zones_tags"]);
+    const rawNotes = cleanStr(rec["notes"]);
+    const notes = [zonesTags ? `[Zone: ${zonesTags}]` : null, rawNotes].filter(Boolean).join(" ") || null;
+    const address = cleanStr(rec["adresse"]);
+    const sourceUrl =
+      planityUrl ??
+      treatwellUrl ??
+      `zone-client://${postalCode}/${fnv1a(`${normalizeName(name)}|${address ?? ""}`)}`;
+    out.push({
+      name,
+      postalCode,
+      city: cleanStr(rec["ville"]),
+      address,
+      metiers: mapMetiers(`${rec["pole"] ?? ""} ${rec["metiers"] ?? ""}`, name),
+      phone,
+      email,
+      contactName: cleanStr(rec["gerant"]),
+      instagram,
+      website,
+      planityUrl,
+      treatwellUrl,
+      reviewCount: toInt(rec["avis"]) ?? 0,
+      rating: toNum(rec["note"]),
+      zonesTags,
+      notes,
+      zone: zoneForPostalCode(postalCode)?.slug ?? null,
+      sourceUrl,
+    });
+  }
+  return out;
+}
+
+export function mergeZoneClientIntoTam(
+  establishments: TamEstablishmentRow[],
+  zoneRows: ZoneClientRow[],
+): { enrichedCount: number; extraRows: ZoneClientRow[] } {
+  const byNameCp = new Map<string, TamEstablishmentRow[]>();
+  const byAddr = new Map<string, TamEstablishmentRow[]>();
+  for (const e of establishments) {
+    if (e.postalCode) {
+      const k = `${normalizeName(e.name)}|${e.postalCode}`;
+      const list = byNameCp.get(k) ?? [];
+      list.push(e);
+      byNameCp.set(k, list);
+    }
+    const ak = normalizeAddressKey(e.address, e.postalCode);
+    if (ak) {
+      const list = byAddr.get(ak) ?? [];
+      list.push(e);
+      byAddr.set(ak, list);
+    }
+  }
+
+  let enrichedCount = 0;
+  const extraRows: ZoneClientRow[] = [];
+  for (const z of zoneRows) {
+    const k = `${normalizeName(z.name)}|${z.postalCode}`;
+    const ak = normalizeAddressKey(z.address, z.postalCode);
+    const matches = byNameCp.get(k) ?? (ak ? byAddr.get(ak) : undefined);
+    if (matches && matches.length > 0) {
+      enrichedCount++;
+      for (const m of matches) {
+        if (!m.phone && z.phone) m.phone = z.phone;
+        if (!m.email && z.email) m.email = z.email;
+        if (!m.contactName && z.contactName) m.contactName = z.contactName;
+        if (!m.instagram && z.instagram) m.instagram = z.instagram;
+        if (!m.planityUrl && z.planityUrl) m.planityUrl = z.planityUrl;
+        if (!m.treatwellUrl && z.treatwellUrl) m.treatwellUrl = z.treatwellUrl;
+        if (z.notes) {
+          m.notes = m.notes ? (m.notes.includes(z.notes) ? m.notes : `${m.notes}\n${z.notes}`) : z.notes;
+        }
+      }
+      continue;
+    }
+    // Keep additional Zone Client salons that have at least one actionable contact or digital link
+    if (z.phone || z.email || z.instagram || z.planityUrl || z.treatwellUrl || z.website) {
+      extraRows.push(z);
+    }
+  }
+  return { enrichedCount, extraRows };
+}
