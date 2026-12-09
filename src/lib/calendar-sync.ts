@@ -79,7 +79,13 @@ export type DashboardMeeting = {
   report?: string | null;
 };
 
-export const CALENDAR_SYNC_ACTIVITY_TYPES = new Set<string>(["VISITE", "VISIO"]);
+export type CalendarMeetingType = "VISITE" | "VISIO" | "DEMO";
+
+export const CALENDAR_SYNC_ACTIVITY_TYPES = new Set<string>(["VISITE", "VISIO", "DEMO"] satisfies CalendarMeetingType[]);
+
+export function isCalendarMeetingType(type: string): type is CalendarMeetingType {
+  return CALENDAR_SYNC_ACTIVITY_TYPES.has(type);
+}
 
 /**
  * Parses `YYYY-MM-DD` + `HH:MM` wall-clock time in Europe/Paris (DST-safe) into a UTC Date.
@@ -105,33 +111,64 @@ function normalizeMatchText(s: string): string {
     .trim();
 }
 
+const MIN_DURATION_MIN = 15;
+const MAX_DURATION_MIN = 480;
+const DEFAULT_DURATION_MIN = 45;
+
+function clampDuration(durationMin: number): number {
+  return Math.max(MIN_DURATION_MIN, Math.min(MAX_DURATION_MIN, Math.round(durationMin || DEFAULT_DURATION_MIN)));
+}
+
+/** VISIO always gets a Meet link, VISITE never; DEMO defaults to remote but can be on-site. */
+export function usesGoogleMeet(type: CalendarMeetingType, withMeet?: boolean): boolean {
+  if (type === "VISIO") return true;
+  if (type === "VISITE") return false;
+  return withMeet ?? true;
+}
+
+function salonEventSummary(type: CalendarMeetingType, salon: MatchableSalon): string {
+  const label = ACTIVITY_LABEL[type as ActivityType] ?? type;
+  return `${label} — ${salon.name}`;
+}
+
+function salonEventDescription(salon: MatchableSalon, notes: string | null | undefined, crmBaseUrl: string): string {
+  const baseUrl = crmBaseUrl.replace(/\/+$/, "");
+  return [
+    `Salon : ${salon.name}`,
+    salon.contactName ? `Contact : ${salon.contactName}` : null,
+    salon.phone ? `Téléphone : ${salon.phone}` : null,
+    salon.contactEmail ? `Email : ${salon.contactEmail}` : null,
+    salon.address ? `Adresse : ${salon.address}` : null,
+    salon.instagram ? `Instagram : @${salon.instagram}` : null,
+    salon.bookingTool ? `Outil actuel : ${BOOKING_LABEL[salon.bookingTool] ?? salon.bookingTool}` : null,
+    notes?.trim() ? `\nNotes :\n${notes.trim()}` : null,
+    `\nFiche CRM : ${baseUrl}/salons/${salon.id}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function eventTimes(start: Date, durationMin: number) {
+  const end = new Date(start.getTime() + clampDuration(durationMin) * 60_000);
+  return {
+    start: { dateTime: start.toISOString(), timeZone: "Europe/Paris" },
+    end: { dateTime: end.toISOString(), timeZone: "Europe/Paris" },
+  };
+}
+
 export function buildSalonCalendarEventPayload(input: {
-  type: "VISITE" | "VISIO";
+  type: CalendarMeetingType;
   start: Date;
   durationMin: number;
   notes?: string | null;
   inviteSalon: boolean;
+  withMeet?: boolean;
   requestId: string;
   crmBaseUrl: string;
   salon: MatchableSalon;
 }) {
-  const duration = Math.max(15, Math.min(480, Math.round(input.durationMin || 45)));
-  const end = new Date(input.start.getTime() + duration * 60_000);
-  const label = ACTIVITY_LABEL[input.type as ActivityType] ?? input.type;
-  const baseUrl = input.crmBaseUrl.replace(/\/+$/, "");
-
-  const lines = [
-    `Salon : ${input.salon.name}`,
-    input.salon.contactName ? `Contact : ${input.salon.contactName}` : null,
-    input.salon.phone ? `Téléphone : ${input.salon.phone}` : null,
-    input.salon.contactEmail ? `Email : ${input.salon.contactEmail}` : null,
-    input.salon.address ? `Adresse : ${input.salon.address}` : null,
-    input.salon.instagram ? `Instagram : @${input.salon.instagram}` : null,
-    input.salon.bookingTool ? `Outil actuel : ${BOOKING_LABEL[input.salon.bookingTool] ?? input.salon.bookingTool}` : null,
-    input.notes?.trim() ? `\nNotes :\n${input.notes.trim()}` : null,
-    `\nFiche CRM : ${baseUrl}/salons/${input.salon.id}`,
-  ].filter(Boolean);
-
+  const meet = usesGoogleMeet(input.type, input.withMeet);
+  const address = input.salon.address?.trim();
   const attendees =
     input.inviteSalon && input.salon.contactEmail?.trim()
       ? [
@@ -143,13 +180,12 @@ export function buildSalonCalendarEventPayload(input: {
       : undefined;
 
   return {
-    summary: `${label} — ${input.salon.name}`,
-    description: lines.join("\n"),
-    ...(input.type === "VISITE" && input.salon.address?.trim() ? { location: input.salon.address.trim() } : {}),
-    start: { dateTime: input.start.toISOString(), timeZone: "Europe/Paris" },
-    end: { dateTime: end.toISOString(), timeZone: "Europe/Paris" },
+    summary: salonEventSummary(input.type, input.salon),
+    description: salonEventDescription(input.salon, input.notes, input.crmBaseUrl),
+    ...(!meet && address ? { location: address } : {}),
+    ...eventTimes(input.start, input.durationMin),
     ...(attendees ? { attendees } : {}),
-    ...(input.type === "VISIO"
+    ...(meet
       ? {
           conferenceData: {
             createRequest: {
@@ -166,6 +202,25 @@ export function buildSalonCalendarEventPayload(input: {
         glauraActivityType: input.type,
       },
     },
+  };
+}
+
+/**
+ * Fields to PATCH on an existing CRM-created event when the rep reschedules it.
+ * Leaves Meet, attendees, location and extended properties untouched.
+ */
+export function buildSalonCalendarEventPatch(input: {
+  type: CalendarMeetingType;
+  start: Date;
+  durationMin: number;
+  notes?: string | null;
+  crmBaseUrl: string;
+  salon: MatchableSalon;
+}) {
+  return {
+    summary: salonEventSummary(input.type, input.salon),
+    description: salonEventDescription(input.salon, input.notes, input.crmBaseUrl),
+    ...eventTimes(input.start, input.durationMin),
   };
 }
 
@@ -259,6 +314,7 @@ export function mergeCalendarAndCrmMeetings(input: {
       if (isPrivate && entry.maskPrivate) {
         out.push({
           key: `gcal:${entry.ownerEmail}:${ev.id}`,
+          activityId: null,
           source: "GOOGLE_CALENDAR",
           ownerEmail: entry.ownerEmail,
           ownerName: entry.ownerName,

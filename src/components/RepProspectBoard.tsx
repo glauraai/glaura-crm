@@ -46,7 +46,7 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
     <div className="mx-auto max-w-[1600px] space-y-4 p-4 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Mes prospects</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Salons et suivi</h1>
           <p className="text-sm text-slate-500">{salons.length} salon(s) dans votre portefeuille</p>
         </div>
         <Link href="/salons/new" className="rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white hover:bg-rose-600">

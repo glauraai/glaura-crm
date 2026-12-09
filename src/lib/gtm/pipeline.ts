@@ -8,6 +8,7 @@ import { analyzeInstagramSignals } from "./ig-signals";
 import { computeThreeMonthAudienceGrowth } from "./scoring";
 import { FIT_SCORE_VERSION, scoreSalonFit } from "./fit-score";
 import { salonGoogleInputs } from "@/lib/gtm/salon-google";
+import { computeTamV5Score } from "@/lib/prospection/tam-v5";
 
 export function computeRevenueBonus(input: {
   revenueEur?: number | null;
@@ -353,13 +354,29 @@ export async function runEnrichmentAndRankingPipeline(
         criteria: gtm.breakdown,
       } as unknown as import("@/generated/prisma/client").Prisma.InputJsonValue;
 
+      const tamResult =
+        s.prospect?.tamTier && s.prospect?.tamFitScore != null
+          ? { tamTier: s.prospect.tamTier, tamFitScore: s.prospect.tamFitScore }
+          : computeTamV5Score({
+              hasPlanity,
+              hasTreatwell,
+              hasFresha: s.bookingTool === "FRESHA" || Boolean(s.bookingUrl?.includes("fresha.com")),
+              hasOtherBooking: hasOtherTool,
+              staffCount,
+              reviewCount,
+              instagramHandle: cleanHandle,
+              instagramFollowers: followers,
+              igConfirmed: Boolean(cleanHandle && !isSharedHandle),
+              activeSites: company.activeSites ?? s.prospect?.activeSites ?? 1,
+            });
+
       await prisma.salon.update({
         where: { id: s.id },
         data: {
           siret: s.siret ?? company.siret ?? undefined,
-          gtmScore: gtm.score,
-          gtmPriority: gtm.priority,
-          gtmAngle: gtm.angle,
+          gtmScore: Math.round(tamResult.tamFitScore),
+          gtmPriority: tamResult.tamTier,
+          gtmAngle: null,
           gtmScoreBreakdown: breakdownPayload,
           gtmScoredAt: now,
         },

@@ -25,7 +25,7 @@ function ev(over: Partial<CalendarEvent> = {}): CalendarEvent {
 
 function meeting(over: Partial<DashboardMeeting> = {}): DashboardMeeting {
   return {
-    key: "gcal:a@x.fr:e1", source: "GOOGLE_CALENDAR", ownerEmail: "a@x.fr", ownerName: "A",
+    key: "gcal:a@x.fr:e1", activityId: null, source: "GOOGLE_CALENDAR", ownerEmail: "a@x.fr", ownerName: "A",
     title: "Point équipe", activityType: null, start: at(14), end: at(14, 30), allDay: false,
     location: null, description: null, meetUrl: null, calendarUrl: null, attendees: [],
     isPrivate: false, salon: null, ...over,

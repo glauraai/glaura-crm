@@ -37,3 +37,44 @@ describe("getBusySlots", () => {
     expect((await getBusySlots(["x@gmail.com"], from, to)).get("x@gmail.com")).toEqual({ error: "calendar_unavailable" });
   });
 });
+
+const SALON = {
+  id: "salon-1", name: "Maison Éclat", status: "INTERESSE" as const, contactName: null, contactEmail: "claire@eclat.fr",
+  phone: null, address: "18 Rue des Martyrs", instagram: null, notes: null,
+};
+
+describe("updateSalonCalendarEvent", () => {
+  const input = { organizerEmail: "Rep@glaura.fr", eventId: "evt 1", type: "DEMO" as const, start: new Date("2026-12-01T09:00:00Z"), durationMin: 45, notes: "n", salon: SALON };
+
+  it("is a no-op error without a service account key", async () => {
+    const { updateSalonCalendarEvent } = await import("./google-calendar");
+    const res = await updateSalonCalendarEvent(input);
+    expect(res.ok).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("PATCHes the event on the organizer's primary calendar and notifies attendees", async () => {
+    vi.stubEnv("GOOGLE_CALENDAR_SA_KEY", key);
+    request.mockResolvedValue({ data: { id: "evt 1", htmlLink: "https://cal/evt", hangoutLink: "https://meet.google.com/abc", start: { dateTime: "2026-12-01T09:00:00Z" }, end: { dateTime: "2026-12-01T09:45:00Z" } } });
+    const { updateSalonCalendarEvent } = await import("./google-calendar");
+    const res = await updateSalonCalendarEvent(input);
+    expect(res).toEqual({ ok: true, htmlLink: "https://cal/evt", meetUrl: "https://meet.google.com/abc" });
+    expect(subjects).toEqual(["rep@glaura.fr"]);
+    const call = request.mock.calls[0][0];
+    expect(call.method).toBe("PATCH");
+    expect(call.url).toContain("/calendars/primary/events/evt%201");
+    expect(call.url).toContain("sendUpdates=all");
+    expect(call.data.start.dateTime).toBe("2026-12-01T09:00:00.000Z");
+    expect(call.data.end.dateTime).toBe("2026-12-01T09:45:00.000Z");
+  });
+
+  it("reports a deleted Google event clearly instead of throwing", async () => {
+    vi.stubEnv("GOOGLE_CALENDAR_SA_KEY", key);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    request.mockRejectedValue(Object.assign(new Error("Not Found"), { response: { status: 404 } }));
+    const { updateSalonCalendarEvent } = await import("./google-calendar");
+    const res = await updateSalonCalendarEvent(input);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/introuvable/);
+  });
+});

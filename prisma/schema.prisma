@@ -448,6 +448,19 @@ model Prospect {
   nurtureStoppedAt  DateTime?
   socialSnapshots   SocialSnapshot[]
 
+  // Growth Playbook TAM v5 owner-account grouping & scoring
+  accountKey        String? // owner-level group ID (G001..G5xx or SIREN)
+  accountName       String? // commercial group label (multi-site enseigne)
+  isAccountHead     Boolean @default(false) // tete_compte: 1 primary row per owner account
+  tamTier           String? // S | S_A_SOURCER | A | B | C | D | A_SOURCER
+  tamRank           Int? // rang_niveau within tamTier
+  tamFitScore       Float? // 0-100 v5 score_fit
+  tamPriority       Float? // valeur_mrr * (score_fit / 100) * bonus
+  tamMrrEur         Int? // estimated monthly HT MRR for the owner account
+  tamTargetOffer    String? // Salon équipe (79 €) | Studio solo (39 €)
+  practitionerCount Int? // nb_praticiens_planity / staff estimate
+  closedInSirene    Boolean @default(false)
+
   tourneeId String?
   tournee   Tournee? @relation(fields: [tourneeId], references: [id], onDelete: SetNull)
 
@@ -467,6 +480,8 @@ model Prospect {
   @@index([aiSpecialty])
   @@index([siren])
   @@index([gtmPriority, gtmScore])
+  @@index([accountKey])
+  @@index([tamTier, isAccountHead, tamPriority])
 }
 
 // A daily prospecting round: 20-30 prospects in one zone, assigned to a commercial.

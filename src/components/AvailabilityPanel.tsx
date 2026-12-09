@@ -518,6 +518,14 @@ function MeetingCard({ meeting, showOwner, canReport, salonOptions }: { meeting:
               Google Agenda
             </a>
           )}
+          {meeting.salon && meeting.activityId && (
+            <Link
+              href={`/salons/${meeting.salon.id}?editActivity=${meeting.activityId}#activity-${meeting.activityId}`}
+              className="rounded-lg bg-white px-2.5 py-1 font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100"
+            >
+              Modifier
+            </Link>
+          )}
           {meeting.salon && (
             <Link
               href={`/salons/${meeting.salon.id}`}
