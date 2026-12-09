@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildSalonCalendarEventPatch,
   buildSalonCalendarEventPayload,
+  CALENDAR_SYNC_ACTIVITY_TYPES,
   findSlotConflicts,
   matchEventToSalon,
   mergeCalendarAndCrmMeetings,
@@ -228,6 +230,9 @@ describe("calendar-sync helpers", () => {
     expect(mergedTeam[2].isPrivate).toBe(true);
     expect(mergedTeam[2].title).toBe("Occupé (privé)");
     expect(mergedTeam[2].description).toBeNull();
+    expect(mergedTeam[0].activityId).toBe("act-1");
+    expect(mergedTeam[1].activityId).toBe("act-2");
+    expect(mergedTeam[2].activityId).toBeNull();
   });
 
   it("detects slot conflicts accurately, ignores all-day banners, and suggests free slots", () => {
@@ -261,5 +266,69 @@ describe("calendar-sync helpers", () => {
     expect(free).not.toContain("12:00");
     expect(free).toContain("10:00");
     expect(free).toContain("14:00");
+  });
+
+  it("syncs DEMO activities to Google Calendar alongside VISITE and VISIO", () => {
+    expect(CALENDAR_SYNC_ACTIVITY_TYPES.has("DEMO")).toBe(true);
+    expect(CALENDAR_SYNC_ACTIVITY_TYPES.has("APPEL")).toBe(false);
+  });
+
+  it("builds a remote DEMO event with a Google Meet link by default", () => {
+    const payload = buildSalonCalendarEventPayload({
+      type: "DEMO",
+      start: new Date("2026-11-27T13:00:00.000Z"),
+      durationMin: 30,
+      notes: null,
+      inviteSalon: false,
+      requestId: "req-demo",
+      crmBaseUrl: "https://crm.glaura.ai",
+      salon: SALONS[0],
+    });
+    expect(payload.summary).toBe("Démo — Maison Éclat Paris");
+    expect(payload.conferenceData?.createRequest.requestId).toBe("req-demo");
+    expect(payload.location).toBeUndefined();
+    expect(payload.extendedProperties.private.glauraActivityType).toBe("DEMO");
+  });
+
+  it("builds an on-site DEMO event with the salon address and no Meet when withMeet is false", () => {
+    const payload = buildSalonCalendarEventPayload({
+      type: "DEMO",
+      start: new Date("2026-11-27T13:00:00.000Z"),
+      durationMin: 30,
+      notes: null,
+      inviteSalon: false,
+      withMeet: false,
+      requestId: "req-demo",
+      crmBaseUrl: "https://crm.glaura.ai",
+      salon: SALONS[0],
+    });
+    expect(payload.conferenceData).toBeUndefined();
+    expect(payload.location).toBe("18 Rue des Martyrs, 75009 Paris");
+  });
+
+  it("builds a patch that moves the event and refreshes the description without touching Meet or attendees", () => {
+    const patch = buildSalonCalendarEventPatch({
+      type: "VISIO",
+      start: new Date("2026-12-01T09:30:00.000Z"),
+      durationMin: 60,
+      notes: "Reportée à la demande du salon",
+      crmBaseUrl: "https://crm.glaura.ai/",
+      salon: SALONS[0],
+    });
+    expect(patch).toEqual({
+      summary: "Visio — Maison Éclat Paris",
+      description: expect.stringContaining("Reportée à la demande du salon"),
+      start: { dateTime: "2026-12-01T09:30:00.000Z", timeZone: "Europe/Paris" },
+      end: { dateTime: "2026-12-01T10:30:00.000Z", timeZone: "Europe/Paris" },
+    });
+    expect(patch.description).toContain("https://crm.glaura.ai/salons/salon-1");
+    expect(patch).not.toHaveProperty("conferenceData");
+    expect(patch).not.toHaveProperty("attendees");
+  });
+
+  it("clamps the patch duration to 15–480 minutes", () => {
+    const base = { type: "VISITE" as const, start: new Date("2026-12-01T09:00:00.000Z"), notes: null, crmBaseUrl: "https://crm.glaura.ai", salon: SALONS[1] };
+    expect(buildSalonCalendarEventPatch({ ...base, durationMin: 5 }).end.dateTime).toBe("2026-12-01T09:15:00.000Z");
+    expect(buildSalonCalendarEventPatch({ ...base, durationMin: 9999 }).end.dateTime).toBe("2026-12-01T17:00:00.000Z");
   });
 });

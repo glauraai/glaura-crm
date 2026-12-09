@@ -6,6 +6,9 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { FrenchDatePicker } from "@/components/FrenchDatePicker";
 import {
   findSlotConflicts,
+  isCalendarMeetingType,
+  usesGoogleMeet,
+  type CalendarMeetingType,
   parseParisDateTimeInput,
   suggestFreeTimes,
   toDaySlot,
@@ -50,11 +53,13 @@ export function ActivityLogForm({
   const [durationMin, setDurationMin] = useState<number>(45);
   const [syncCalendar, setSyncCalendar] = useState(true);
   const [inviteSalon, setInviteSalon] = useState(false);
+  const [withMeet, setWithMeet] = useState(true);
   const [forceConflict, setForceConflict] = useState(false);
 
   const [agenda, setAgenda] = useState<DayAvailabilityResponse | null>(null);
 
-  const isCalendarMeeting = type === "VISITE" || type === "VISIO";
+  const isCalendarMeeting = isCalendarMeetingType(type);
+  const hasMeet = usesGoogleMeet(type as CalendarMeetingType, withMeet);
   const hasEmail = Boolean(salon.contactEmail?.trim());
   const showAgendaPreview = Boolean(scheduledDate) && (isCalendarMeeting || Boolean(scheduledTime));
   const loadingAgenda = Boolean(scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) && agenda?.date !== scheduledDate);
@@ -102,10 +107,10 @@ export function ActivityLogForm({
   const hasUnresolvedConflict = conflicts.length > 0 && !forceConflict;
 
   function handleTypeChange(next: ActivityType) {
-    const wasCalendar = type === "VISIO" || type === "VISITE";
+    const wasCalendar = isCalendarMeetingType(type);
     setType(next);
     setForceConflict(false);
-    if (next === "VISIO") {
+    if (next === "VISIO" || next === "DEMO") {
       setSyncCalendar(true);
       setInviteSalon(hasEmail);
       if (!scheduledTime) setScheduledTime(freeTimes[0] ?? "10:00");
@@ -326,8 +331,19 @@ export function ActivityLogForm({
           </label>
           {syncCalendar && (
             <>
+              {type === "DEMO" && (
+                <label className="flex items-center gap-2 text-[11px] text-slate-700">
+                  <input
+                    type="checkbox"
+                    name="withMeet"
+                    checked={withMeet}
+                    onChange={(e) => setWithMeet(e.target.checked)}
+                  />
+                  Démo en visio (lien Google Meet)
+                </label>
+              )}
               <p className="text-[11px] text-indigo-800">
-                {type === "VISIO"
+                {hasMeet
                   ? "Lien Google Meet + fiche salon ajoutés automatiquement."
                   : `Adresse (${salon.address ?? "non renseignée"}) + fiche salon ajoutées automatiquement.`}
               </p>

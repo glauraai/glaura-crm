@@ -8,15 +8,17 @@ import { isAdmin, isManagerOrAdmin, requireMember } from "@/lib/access";
 import { frenchDate } from "@/lib/crm-format";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { ActivityLogForm } from "@/components/ActivityLogForm";
+import { ActivityEditForm } from "@/components/ActivityEditForm";
+import { isCalendarMeetingType } from "@/lib/calendar-sync";
 import { ArchiveSalonButton } from "@/components/ArchiveSalonButton";
 import { EmailFollowUpForm } from "@/components/EmailFollowUpForm";
-import { parisDay } from "@/lib/availability";
+import { parisDay, parisTimeInput } from "@/lib/availability";
 import { OnboardingPasswordReveal } from "@/components/OnboardingPasswordReveal";
 import { SalonEditModal } from "@/components/SalonEditModal";
 import { canEditSalon, getSalon, getAssignableUsers } from "@/lib/salons";
 import { safeSalonsBackHref } from "@/lib/salons-filter";
 import { prisma } from "@/lib/db";
-import { addReminder, approveProIdentityAndRetry, changeStatus, completeReminder, logActivity, queueFollowUpEmail, setDailyPriority, triggerOnboarding, updateSalon } from "@/lib/actions";
+import { addReminder, approveProIdentityAndRetry, changeStatus, completeReminder, logActivity, queueFollowUpEmail, setDailyPriority, triggerOnboarding, updateActivity, updateSalon } from "@/lib/actions";
 import { addContact, createOpportunity, moveOpportunityStage, releaseSalonToPool } from "@/lib/pipeline/actions";
 import { triggerCraftProposal, triggerScoutBrief } from "@/lib/agents/actions";
 import { computeThreeMonthAudienceGrowth, gtmPriorityBadgeStyle } from "@/lib/gtm/scoring";
@@ -574,6 +576,23 @@ export default async function SalonDetailPage({
                     )}
                     {a.notes && <p className="mt-0.5 text-sm text-slate-500">{a.notes}</p>}
                     {a.user?.name && <p className="text-xs text-slate-400">{a.user.name}</p>}
+                    {canEdit && a.scheduledAt && (
+                      <ActivityEditForm
+                        action={updateActivity.bind(null, id, a.id)}
+                        today={parisDay(new Date())}
+                        initial={{
+                          date: parisDay(a.scheduledAt),
+                          time: parisTimeInput(a.scheduledAt),
+                          durationMin: a.durationMin ?? 45,
+                          notes: a.notes ?? "",
+                        }}
+                        linkedToCalendar={Boolean(a.calendarEventId)}
+                        canCreateEvent={isCalendarMeetingType(a.type)}
+                        offerMeet={a.type === "DEMO"}
+                        defaultOpen={sp.editActivity === a.id}
+                        anchorId={`activity-${a.id}`}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>

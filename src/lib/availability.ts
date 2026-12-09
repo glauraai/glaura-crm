@@ -45,6 +45,11 @@ export function dayLabel(day: string, today: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** Paris wall-clock `HH:MM` (24h), the value format of `<input type="time">`. */
+export function parisTimeInput(at: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+}
+
 export function timeLabel(at: Date): string {
   return new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }).format(at).replace(":", "h");
 }

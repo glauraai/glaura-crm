@@ -2,8 +2,11 @@ import { randomUUID } from "node:crypto";
 import { JWT } from "google-auth-library";
 import type { Interval } from "@/lib/availability";
 import {
+  buildSalonCalendarEventPatch,
   buildSalonCalendarEventPayload,
+  usesGoogleMeet,
   type CalendarEvent,
+  type CalendarMeetingType,
   type MatchableSalon,
 } from "@/lib/calendar-sync";
 
@@ -22,6 +25,11 @@ export type EventsResult = { events: CalendarEvent[] } | { error: string };
 export type CreateEventResult =
   | { ok: true; eventId: string; htmlLink: string | null; meetUrl: string | null }
   | { ok: false; error: string };
+export type UpdateEventResult =
+  | { ok: true; htmlLink: string | null; meetUrl: string | null }
+  | { ok: false; error: string };
+
+const EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
 let credentials: { client_email: string; private_key: string } | null | undefined;
 const busyCache = new Map<string, { at: number; value: BusyResult }>();
@@ -101,6 +109,15 @@ function parseGoogleEvent(raw: GoogleRawEvent): CalendarEvent | null {
     salonId: priv.glauraSalonId ?? null,
     activityType: priv.glauraActivityType ?? null,
   };
+}
+
+function httpStatus(error: unknown): number | null {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  return typeof status === "number" ? status : null;
+}
+
+function crmBaseUrl(): string {
+  return process.env.NEXTAUTH_URL?.trim() || "https://crm.glaura.ai";
 }
 
 function isScopeError(error: unknown): boolean {
@@ -183,12 +200,13 @@ export async function getCalendarEvents(emails: string[], timeMin: Date, timeMax
 }
 
 /**
- * Creates a VISITE or VISIO event in the rep's Google Calendar with salon details
- * (and auto-generated Google Meet link for VISIO). Never throws.
+ * Creates a VISITE, VISIO or DEMO event in the rep's Google Calendar with salon details
+ * (and an auto-generated Google Meet link for VISIO and remote DEMO). Never throws.
  */
 export async function createSalonCalendarEvent(input: {
   organizerEmail: string;
-  type: "VISITE" | "VISIO";
+  type: CalendarMeetingType;
+  withMeet?: boolean;
   start: Date;
   durationMin: number;
   notes?: string | null;
@@ -201,21 +219,21 @@ export async function createSalonCalendarEvent(input: {
   }
   const email = input.organizerEmail.trim().toLowerCase();
   const client = new JWT({ email: sa.client_email, key: sa.private_key, scopes: [EVENTS_SCOPE], subject: email });
-  const crmBaseUrl = process.env.NEXTAUTH_URL?.trim() || "https://crm.glaura.ai";
   const payload = buildSalonCalendarEventPayload({
     type: input.type,
     start: input.start,
     durationMin: input.durationMin,
     notes: input.notes,
     inviteSalon: input.inviteSalon,
+    withMeet: input.withMeet,
     requestId: `glaura-${randomUUID()}`,
-    crmBaseUrl,
+    crmBaseUrl: crmBaseUrl(),
     salon: input.salon,
   });
 
   try {
-    const url = new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
-    if (input.type === "VISIO") url.searchParams.set("conferenceDataVersion", "1");
+    const url = new URL(EVENTS_URL);
+    if (usesGoogleMeet(input.type, input.withMeet)) url.searchParams.set("conferenceDataVersion", "1");
     url.searchParams.set("sendUpdates", input.inviteSalon && input.salon.contactEmail ? "all" : "none");
 
     const res = await client.request<GoogleRawEvent>({
@@ -242,5 +260,58 @@ export async function createSalonCalendarEvent(input: {
     const message = error instanceof Error ? error.message : "Erreur Google Agenda";
     console.error("[calendar] create event failed", { email, message });
     return { ok: false, error: `Activité enregistrée au CRM, mais création Google Agenda impossible (${message}).` };
+  }
+}
+
+/**
+ * Reschedules / re-describes an event the CRM created in the organizer's Google Calendar.
+ * Attendees (e.g. the invited salon) are notified by Google. Never throws.
+ */
+export async function updateSalonCalendarEvent(input: {
+  organizerEmail: string;
+  eventId: string;
+  type: CalendarMeetingType;
+  start: Date;
+  durationMin: number;
+  notes?: string | null;
+  salon: MatchableSalon;
+}): Promise<UpdateEventResult> {
+  const sa = serviceAccount();
+  if (!sa) {
+    return { ok: false, error: "Google Agenda non configuré sur cet environnement — modification enregistrée dans le CRM uniquement." };
+  }
+  const email = input.organizerEmail.trim().toLowerCase();
+  const client = new JWT({ email: sa.client_email, key: sa.private_key, scopes: [EVENTS_SCOPE], subject: email });
+  const patch = buildSalonCalendarEventPatch({
+    type: input.type,
+    start: input.start,
+    durationMin: input.durationMin,
+    notes: input.notes,
+    crmBaseUrl: crmBaseUrl(),
+    salon: input.salon,
+  });
+
+  try {
+    const url = new URL(`${EVENTS_URL}/${encodeURIComponent(input.eventId)}`);
+    url.searchParams.set("sendUpdates", "all");
+    const res = await client.request<GoogleRawEvent>({ url: url.toString(), method: "PATCH", timeout: TIMEOUT_MS, data: patch });
+    invalidateCacheFor(email);
+    const parsed = parseGoogleEvent(res.data);
+    return {
+      ok: true,
+      htmlLink: parsed?.htmlLink ?? res.data.htmlLink ?? null,
+      meetUrl: parsed?.meetUrl ?? res.data.hangoutLink ?? null,
+    };
+  } catch (error) {
+    const status = httpStatus(error);
+    if (status === 404 || status === 410) {
+      return { ok: false, error: "Modification enregistrée au CRM, mais l’événement Google Agenda est introuvable (supprimé ?)." };
+    }
+    if (isScopeError(error)) {
+      return { ok: false, error: "Modification enregistrée au CRM. Ajoutez le scope Google Workspace `calendar.events` pour synchroniser Google Agenda." };
+    }
+    const message = error instanceof Error ? error.message : "Erreur Google Agenda";
+    console.error("[calendar] update event failed", { email, eventId: input.eventId, message });
+    return { ok: false, error: `Modification enregistrée au CRM, mais mise à jour Google Agenda impossible (${message}).` };
   }
 }

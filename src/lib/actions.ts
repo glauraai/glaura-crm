@@ -18,8 +18,9 @@ import { decryptJobPassword, fetchCompanyUserName, findCredentialJob } from "@/l
 import { renderWelcomeEmail } from "@/lib/onboarding/welcome-email";
 import { getAuth as getFirebaseAuth, getDb as getFirestoreDb } from "@/lib/firebase-admin";
 import { findLinkedFirebaseAccounts, salonDeleteBlocker } from "@/lib/leads/firebase-guard";
-import { CALENDAR_SYNC_ACTIVITY_TYPES, parseParisDateTimeInput } from "@/lib/calendar-sync";
-import { createSalonCalendarEvent } from "@/lib/google-calendar";
+import { isCalendarMeetingType, parseParisDateTimeInput } from "@/lib/calendar-sync";
+import { createSalonCalendarEvent, updateSalonCalendarEvent } from "@/lib/google-calendar";
+import { ACTIVITY_LABEL } from "@/lib/labels";
 import type { ActivityType, BookingTool, Metier, SalonStatus, SalonType } from "@/generated/prisma/enums";
 
 async function currentUser() {
@@ -282,45 +283,56 @@ export async function deleteSalon(salonId: string, confirmName?: string) {
   revalidatePath("/dashboard");
 }
 
+const CALENDAR_SALON_SELECT = {
+  id: true,
+  name: true,
+  status: true,
+  contactName: true,
+  contactEmail: true,
+  phone: true,
+  address: true,
+  instagram: true,
+  notes: true,
+  bookingTool: true,
+  assignedTo: { select: { email: true } },
+} as const;
+
+const DEFAULT_DURATION_MIN = 45;
+
+function parseDurationMin(raw: FormDataEntryValue | null): number {
+  const n = Number(raw ?? DEFAULT_DURATION_MIN);
+  return Number.isFinite(n) && n >= 15 && n <= 480 ? Math.round(n) : DEFAULT_DURATION_MIN;
+}
+
+function isChecked(raw: FormDataEntryValue | null): boolean {
+  return raw === "on" || raw === "true";
+}
+
 export async function logActivity(salonId: string, fd: FormData) {
   const me = await assertCanAccessSalon(salonId);
   const type = fd.get("type") as ActivityType;
   const notes = (fd.get("notes") || "").toString().trim();
   const scheduledDate = (fd.get("scheduledDate") || "").toString().trim();
   const scheduledTime = (fd.get("scheduledTime") || "").toString().trim();
-  const rawDuration = Number(fd.get("durationMin") ?? 45);
-  const durationMin = Number.isFinite(rawDuration) && rawDuration >= 15 && rawDuration <= 480 ? Math.round(rawDuration) : 45;
+  const durationMin = parseDurationMin(fd.get("durationMin"));
   const scheduledAt = parseParisDateTimeInput(scheduledDate, scheduledTime);
-  const syncCalendar = fd.get("syncCalendar") === "on" || fd.get("syncCalendar") === "true";
-  const inviteSalon = fd.get("inviteSalon") === "on" || fd.get("inviteSalon") === "true";
+  const syncCalendar = isChecked(fd.get("syncCalendar"));
+  const inviteSalon = isChecked(fd.get("inviteSalon"));
+  const withMeet = isChecked(fd.get("withMeet"));
 
   let calendarEventId: string | null = null;
   let calendarEventUrl: string | null = null;
   let meetUrl: string | null = null;
   let notice: string | null = null;
 
-  if (CALENDAR_SYNC_ACTIVITY_TYPES.has(type) && scheduledAt && syncCalendar) {
-    const salon = await prisma.salon.findUnique({
-      where: { id: salonId },
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        contactName: true,
-        contactEmail: true,
-        phone: true,
-        address: true,
-        instagram: true,
-        notes: true,
-        bookingTool: true,
-        assignedTo: { select: { email: true } },
-      },
-    });
+  if (isCalendarMeetingType(type) && scheduledAt && syncCalendar) {
+    const salon = await prisma.salon.findUnique({ where: { id: salonId }, select: CALENDAR_SALON_SELECT });
     const organizerEmail = me.email ?? salon?.assignedTo?.email ?? null;
     if (salon && organizerEmail) {
       const calRes = await createSalonCalendarEvent({
         organizerEmail,
-        type: type as "VISITE" | "VISIO",
+        type,
+        withMeet,
         start: scheduledAt,
         durationMin,
         notes: notes || null,
@@ -331,10 +343,9 @@ export async function logActivity(salonId: string, fd: FormData) {
         calendarEventId = calRes.eventId || null;
         calendarEventUrl = calRes.htmlLink;
         meetUrl = calRes.meetUrl;
-        notice =
-          type === "VISIO" && meetUrl
-            ? "Visio ajoutée à Google Agenda avec lien Google Meet."
-            : "Événement ajouté à Google Agenda avec les infos du salon.";
+        notice = meetUrl
+          ? `${ACTIVITY_LABEL[type]} ajoutée à Google Agenda avec lien Google Meet.`
+          : "Événement ajouté à Google Agenda avec les infos du salon.";
       } else {
         notice = calRes.error;
       }
@@ -367,6 +378,88 @@ export async function logActivity(salonId: string, fd: FormData) {
   revalidatePath("/salons");
   revalidatePath("/dashboard");
   if (notice) redirect(`/salons/${salonId}?activityNotice=${encodeURIComponent(notice)}`);
+}
+
+/**
+ * Reschedules a planned activity (date, time, duration, notes). When it is linked to a
+ * Google Calendar event, the event is updated in the organizer's agenda too; an unlinked
+ * VISITE / VISIO / DEMO can optionally be pushed to Google Agenda at the same time.
+ */
+export async function updateActivity(salonId: string, activityId: string, fd: FormData) {
+  const me = await assertCanAccessSalon(salonId);
+  const activity = await prisma.activity.findFirst({
+    where: { id: activityId, salonId },
+    select: { id: true, type: true, calendarEventId: true, user: { select: { email: true } } },
+  });
+  if (!activity) throw new Error("Activité introuvable");
+
+  const scheduledAt = parseParisDateTimeInput(
+    (fd.get("scheduledDate") || "").toString().trim(),
+    (fd.get("scheduledTime") || "").toString().trim(),
+  );
+  if (!scheduledAt) throw new Error("Date et heure requises");
+  const durationMin = parseDurationMin(fd.get("durationMin"));
+  const notes = (fd.get("notes") || "").toString().trim() || null;
+
+  const calendarFields: { calendarEventId?: string | null; calendarEventUrl?: string | null; meetUrl?: string | null } = {};
+  let notice: string | null = null;
+
+  if (isCalendarMeetingType(activity.type) && (activity.calendarEventId || isChecked(fd.get("syncCalendar")))) {
+    const salon = await prisma.salon.findUniqueOrThrow({ where: { id: salonId }, select: CALENDAR_SALON_SELECT });
+    // The event lives in the calendar of whoever created it.
+    const organizerEmail = activity.user?.email ?? me.email ?? salon.assignedTo?.email ?? null;
+    if (!organizerEmail) {
+      notice = "Modification enregistrée au CRM — aucun agenda Google associé.";
+    } else if (activity.calendarEventId) {
+      const res = await updateSalonCalendarEvent({
+        organizerEmail,
+        eventId: activity.calendarEventId,
+        type: activity.type,
+        start: scheduledAt,
+        durationMin,
+        notes,
+        salon,
+      });
+      if (res.ok) {
+        calendarFields.calendarEventUrl = res.htmlLink;
+        if (res.meetUrl) calendarFields.meetUrl = res.meetUrl;
+        notice = "Rendez-vous modifié dans le CRM et dans Google Agenda.";
+      } else {
+        notice = res.error;
+      }
+    } else {
+      const res = await createSalonCalendarEvent({
+        organizerEmail,
+        type: activity.type,
+        withMeet: isChecked(fd.get("withMeet")),
+        start: scheduledAt,
+        durationMin,
+        notes,
+        inviteSalon: false,
+        salon,
+      });
+      if (res.ok) {
+        calendarFields.calendarEventId = res.eventId || null;
+        calendarFields.calendarEventUrl = res.htmlLink;
+        calendarFields.meetUrl = res.meetUrl;
+        notice = "Rendez-vous modifié et ajouté à Google Agenda.";
+      } else {
+        notice = res.error;
+      }
+    }
+  }
+
+  await prisma.activity.update({
+    where: { id: activity.id },
+    data: { scheduledAt, durationMin, notes, ...calendarFields },
+  });
+  if (scheduledAt > new Date()) {
+    await prisma.salon.update({ where: { id: salonId }, data: { nextActionAt: scheduledAt } });
+  }
+  revalidatePath(`/salons/${salonId}`);
+  revalidatePath("/salons");
+  revalidatePath("/dashboard");
+  redirect(`/salons/${salonId}?activityNotice=${encodeURIComponent(notice ?? "Rendez-vous modifié.")}`);
 }
 
 export async function addReminder(salonId: string, fd: FormData) {
