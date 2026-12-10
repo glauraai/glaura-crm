@@ -53,7 +53,7 @@ export const ACTIVITY_LABEL: Record<ActivityType, string> = {
   RELANCE: "Relance",
   EMAIL: "Email",
   DEMO: "Démo",
-  NOTE: "Note",
+  NOTE: "Autre",
 };
 
 export const BOOKING_LABEL: Record<BookingTool, string> = {

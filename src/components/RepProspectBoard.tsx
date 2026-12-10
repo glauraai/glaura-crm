@@ -9,6 +9,7 @@ import { computeDealAgeDays } from "@/lib/pilotage/metrics";
 import { STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { SubmitButton } from "@/components/SubmitButton";
 import { cn, timeAgo } from "@/lib/utils";
+import { areaShortLabel } from "@/lib/area-label";
 
 const BOARD_LIMIT = 300;
 
@@ -97,6 +98,7 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
               <div className="space-y-2.5">
                 {items.map(({ salon, opp, stage }) => {
                   const meta = STAGE_META_MAP[stage];
+                  const area = areaShortLabel(salon.arrondissement, salon.address);
                   return (
                     <article key={salon.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs">
                       <Link href={`/salons/${salon.id}`} className="text-sm font-semibold text-slate-900 hover:text-rose-600">
@@ -115,7 +117,14 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-500">{salon.assignedTo?.name ?? salon.assignedTo?.email ?? "Non attribué"}</p>
-                      <p className="mt-1 text-xs text-slate-700">{salon.phone ?? "Téléphone à compléter"}</p>
+                      <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-700">
+                        {area && (
+                          <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700" title={salon.address ?? salon.arrondissement ?? undefined}>
+                            {area}
+                          </span>
+                        )}
+                        <span>{salon.phone ?? "Téléphone à compléter"}</span>
+                      </p>
                       {salon.instagram && (
                         <a href={`https://www.instagram.com/${salon.instagram}`} target="_blank" rel="noreferrer" className="text-xs text-violet-700">@{salon.instagram}</a>
                       )}
