@@ -40,6 +40,10 @@ const page = (data: unknown) =>
     "@type": "NailSalon",
     name: "Aimée Beauté",
     makesOffer: [{ name: "Pose gel", price: 35 }],
+    openingHoursSpecification: [
+      { "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday"], opens: "10:00", closes: "19:30" },
+      { "@type": "OpeningHoursSpecification", dayOfWeek: "Saturday", opens: "09:00", closes: "18:00" },
+    ],
   })}</script><script type="application/json" id="__NUXT_DATA__" data-nuxt-data="nuxt-app">${JSON.stringify(
     data,
   )}</script></head><body></body></html>`;
@@ -69,5 +73,15 @@ describe("trimHtmlForExtraction (booksy)", () => {
     expect(staff).toContain("- Kim");
     expect(staff).toContain("- Anne");
     expect(staff).not.toContain("(none found)");
+  });
+});
+
+describe("trimHtmlForExtraction (booksy hours)", () => {
+  it("lists the opening hours from the JSON-LD openingHoursSpecification", () => {
+    const hours = trimHtmlForExtraction(page(payload), "booksy").split("HOURS:")[1].split("\n\n")[0];
+    expect(hours).toContain("- Monday: 10:00 - 19:30");
+    expect(hours).toContain("- Tuesday: 10:00 - 19:30");
+    expect(hours).toContain("- Saturday: 09:00 - 18:00");
+    expect(hours).not.toContain("(not found)");
   });
 });
