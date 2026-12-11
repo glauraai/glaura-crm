@@ -20,10 +20,14 @@
  *   - IG_GRAPH_TOKEN / IG_GRAPH_USER_ID — Graph API Page token + our IG business id
  *   - IG_COOKIES_PATH                   — Netscape cookies.txt of a logged-in session
  *   - PROSPECT_IG_DELAY_MS              — base delay between IG calls (default 10000, ±30% jitter)
+ *   - PROSPECT_IG_MAX_USAGE_PCT         — Graph quota guard: stop once Meta reports this % of the
+ *                                         app's hourly budget used (default 60, 1–99)
  *
  * The run stops cleanly on the first auth/rate-limit error (token expired,
  * 429, checkpoint) — remaining prospects stay A_FAIRE and are picked up on
- * the next run.
+ * the next run. With the Graph backend it also stops BEFORE the limit: once
+ * Meta's reported app usage reaches PROSPECT_IG_MAX_USAGE_PCT, so onboarding
+ * reels and the IG inbox (same Meta app) keep headroom.
  */
 
 import { loadEnvConfig } from "@next/env";
@@ -39,7 +43,9 @@ async function main() {
   const { prisma } = await import("../src/lib/db");
   const { enrichProspectIg, igGraphConfig } = await import("../src/lib/prospection/enrich-ig");
   const { loadIgCookieHeader, IgAuthError, igDelayMs } = await import("../src/lib/prospection/instagram");
-  const { IgGraphAuthError, IgGraphRateLimitError } = await import("../src/lib/prospection/ig-graph");
+  const { IgGraphAuthError, IgGraphRateLimitError, igGraphUsagePct, quotaGuardThresholdPct } = await import(
+    "../src/lib/prospection/ig-graph"
+  );
   const { tierForProspect } = await import("../src/lib/prospection/tier");
   const { sleep } = await import("../src/lib/prospection/http");
 
@@ -82,6 +88,7 @@ async function main() {
   });
   console.log(`[ig] ${prospects.length} prospects à enrichir${zone ? ` (zone ${zone})` : ""}`);
 
+  const maxUsagePct = quotaGuardThresholdPct(process.env.PROSPECT_IG_MAX_USAGE_PCT);
   let confirmed = 0;
   let toValidate = 0;
   let notFound = 0;
@@ -138,6 +145,13 @@ async function main() {
         where: { id: prospect.id },
         data: { igStatus: "ERREUR", igCheckedAt: new Date() },
       });
+    }
+
+    const usagePct = igGraphUsagePct();
+    if (usagePct != null && usagePct >= maxUsagePct) {
+      const remaining = prospects.length - index - 1;
+      console.log(`[ig] PAUSE quota: Meta app usage ${usagePct}% ≥ ${maxUsagePct}% (${remaining} prospects reportés au prochain run)`);
+      break;
     }
     await sleep(igDelayMs());
   }

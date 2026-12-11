@@ -32,6 +32,63 @@ const RATE_LIMIT_CODES = new Set([4, 17, 32, 613]);
 
 type GraphError = { message: string; code?: number; error_subcode?: number };
 
+// ---------------------------------------------------------------------------
+// Quota guard. Every Graph response reports how much of the app's rolling
+// hourly budget is used (X-App-Usage, and X-Business-Use-Case-Usage for
+// business-scoped tokens), as percentages. The whole Meta app shares that
+// budget — prospect enrichment, onboarding reels, the IG inbox — so batch
+// jobs stop well before 100% (code 4) to leave room for the interactive ones.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_QUOTA_GUARD_PCT = 60;
+
+const usageFields = (entry: unknown): number[] => {
+  if (!entry || typeof entry !== "object") return [];
+  const e = entry as Record<string, unknown>;
+  return [e.call_count, e.total_cputime, e.total_time].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+};
+
+const parseJsonHeader = (value: string | null): unknown => {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+};
+
+/** Highest usage percentage Meta reports in a Graph response's headers, or null when absent. */
+export function parseGraphUsagePct(headers: Headers): number | null {
+  const appUsage = usageFields(parseJsonHeader(headers.get("x-app-usage")));
+  const buc = parseJsonHeader(headers.get("x-business-use-case-usage"));
+  const bucUsage = buc && typeof buc === "object"
+    ? Object.values(buc as Record<string, unknown>).flatMap((list) => (Array.isArray(list) ? list.flatMap(usageFields) : []))
+    : [];
+  const all = [...appUsage, ...bucUsage];
+  return all.length > 0 ? Math.max(...all) : null;
+}
+
+// Last usage Meta reported to this process. Module state on purpose: the
+// enrichment loop reads it between prospects without threading it through
+// every lookup's return type.
+let lastUsagePct: number | null = null;
+
+/** Usage percentage from the latest Business Discovery response, or null if none reported yet. */
+export function igGraphUsagePct(): number | null {
+  return lastUsagePct;
+}
+
+function recordUsage(headers: Headers): void {
+  const pct = parseGraphUsagePct(headers);
+  if (pct != null) lastUsagePct = pct;
+}
+
+/** Stop threshold for batch jobs (env PROSPECT_IG_MAX_USAGE_PCT): 1–99, default 60. */
+export function quotaGuardThresholdPct(raw: string | undefined): number {
+  const value = Number(raw);
+  return raw && Number.isFinite(value) && value >= 1 && value <= 99 ? value : DEFAULT_QUOTA_GUARD_PCT;
+}
+
 export type IgGraphConfig = { token: string; userId: string };
 
 export function igGraphConfig(): IgGraphConfig | null {
@@ -57,6 +114,7 @@ export async function businessDiscoveryWithMedia(
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${config.userId}?fields=${encodeURIComponent(fields)}&access_token=${config.token}`;
 
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  recordUsage(response.headers);
   const body = (await response.json()) as {
     business_discovery?: {
       username?: string;
@@ -101,6 +159,7 @@ export async function businessDiscovery(handle: string, config: IgGraphConfig): 
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${config.userId}?fields=${encodeURIComponent(fields)}&access_token=${config.token}`;
 
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  recordUsage(response.headers);
   const body = (await response.json()) as {
     business_discovery?: {
       username?: string;
