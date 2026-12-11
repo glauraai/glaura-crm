@@ -58,7 +58,7 @@ export default async function ProspectionPage({ searchParams }: { searchParams: 
       <form className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4" action="/prospection">
         {tab === "shared" && <input type="hidden" name="tab" value="shared" />}
         <div className="flex flex-wrap gap-2.5">
-          <input aria-label="Rechercher un prospect" name="q" defaultValue={sp.q} placeholder="Nom, compte, dirigeant, ville, adresse, Instagram…" className={`${input} min-w-56 flex-1`} />
+          <input aria-label="Rechercher un prospect" name="q" defaultValue={sp.q} placeholder="Nom, code postal (75006), arrondissement (6e), ville, Instagram…" className={`${input} min-w-56 flex-1`} />
           <select aria-label="Niveau TAM v5" name="tam" defaultValue={sp.tam ?? ""} className={input}><option value="">Tous niveaux TAM</option><option value="S_A">S + A · Prioritaires</option>{TAM_TIERS.map(t => <option key={t} value={t}>{TAM_TIER_LABEL[t]}</option>)}</select>
           <select aria-label="Zone" name="zone" defaultValue={sp.zone ?? ""} className={input}><option value="">Toutes les zones</option>{ZONES.map(z => <option key={z.slug} value={z.slug}>{z.label}</option>)}</select>
           <select aria-label="Vue comptes" name="view" defaultValue={sp.view ?? "accounts"} className={input}><option value="accounts">1 ligne / compte</option><option value="all">Tous les établissements</option></select>
