@@ -9,7 +9,7 @@ import { computeDealAgeDays } from "@/lib/pilotage/metrics";
 import { STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { SubmitButton } from "@/components/SubmitButton";
 import { cn, timeAgo } from "@/lib/utils";
-import { areaShortLabel } from "@/lib/area-label";
+import { areaLabel } from "@/lib/area-label";
 
 const BOARD_LIMIT = 300;
 
@@ -98,7 +98,7 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
               <div className="space-y-2.5">
                 {items.map(({ salon, opp, stage }) => {
                   const meta = STAGE_META_MAP[stage];
-                  const area = areaShortLabel(salon.arrondissement, salon.address);
+                  const area = areaLabel(salon.arrondissement, salon.address);
                   return (
                     <article key={salon.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs">
                       <Link href={`/salons/${salon.id}`} className="text-sm font-semibold text-slate-900 hover:text-rose-600">

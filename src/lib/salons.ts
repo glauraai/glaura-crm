@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { activeDailyPriorityDateFilter } from "@/lib/dailyPriority";
+import { areaSearchClauses } from "@/lib/area-label";
 import { phoneSearchTerm } from "@/lib/phone";
 import { isManagerOrAdmin } from "@/lib/roles";
 import { buildChannelWhere, buildGtmWhere, buildOriginWhere } from "@/lib/salons-filter";
@@ -80,6 +81,7 @@ async function salonWhere(f: SalonFilters, viewer: ViewerScope): Promise<import(
         { address: { contains: q, mode: "insensitive" as const } },
         { notes: { contains: q, mode: "insensitive" as const } },
         ...(phoneMatchIds.length ? [{ id: { in: phoneMatchIds } }] : []),
+        ...areaSearchClauses(q),
       ],
     });
   }

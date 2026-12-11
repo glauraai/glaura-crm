@@ -56,3 +56,9 @@ it("defaults to TAM v5 priority sort, groups by account head, and supports tier/
   expect(q2.where.AND).not.toContainEqual({ OR: [{ isAccountHead: true }, { accountKey: null }] });
   expect(q2.orderBy[0]).toEqual({ tamMrrEur: { sort: "desc", nulls: "last" } });
 });
+it("searches a typed arrondissement on the prospect postcode", async () => {
+  await getProspectPool({ id: "rep", role: "COMMERCIAL" }, { q: "6e" });
+  const where = state.find.mock.calls[0][0].where;
+  expect(where.OR).toContainEqual({ postalCode: { in: ["75006"] } });
+  expect(where.OR).toContainEqual({ name: { contains: "6e", mode: "insensitive" } });
+});

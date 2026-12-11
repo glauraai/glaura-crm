@@ -1,3 +1,4 @@
+import { prospectAreaSearchClauses } from "@/lib/area-label";
 import { prisma } from "@/lib/db";
 import { startOfDay } from "@/lib/dailyPriority";
 import { ZONES } from "@/lib/prospection/zones";
@@ -68,7 +69,7 @@ export type TourneeProspect = {
 export type TourneeWithProspects = {
   id: string;
   date: Date;
-  zone: string;
+  zone: string | null;
   assignedTo: { id: string; name: string | null; email: string | null } | null;
   prospects: TourneeProspect[];
 };
@@ -76,7 +77,7 @@ export type TourneeWithProspects = {
 // Today's tournées (all zones), most recent first, with their prospects.
 export async function getTodaysTournees(today = new Date(), ownerId?: string): Promise<TourneeWithProspects[]> {
   const tournees = await prisma.tournee.findMany({
-    where: { ...(ownerId ? { assignedToId: ownerId } : {}), OR: [{ date: startOfDay(today) }, { prospects: { some: { status: "EN_TOURNEE", ...(ownerId ? { OR: [{ assignedToId: ownerId }, { assignedToId: null }] } : {}) } } }] },
+    where: { zone: { not: null }, ...(ownerId ? { assignedToId: ownerId } : {}), OR: [{ date: startOfDay(today) }, { prospects: { some: { status: "EN_TOURNEE", ...(ownerId ? { OR: [{ assignedToId: ownerId }, { assignedToId: null }] } : {}) } } }] },
     orderBy: { createdAt: "desc" },
     include: {
       assignedTo: { select: { id: true, name: true, email: true } },
@@ -170,7 +171,7 @@ export async function getProspectPool(user: { id: string; role?: string }, filte
     ...(filters.ownership && filters.ownership in AI_OWNERSHIP_LABEL ? { aiOwnership: filters.ownership } : {}),
     ...(filters.company === "VERIFIED" ? { companyMatchStatus: "VERIFIED" } : filters.company === "PUBLISHED" ? { revenueStatus: "PUBLISHED" } : {}),
     ...(filters.gtm && isFitPriority(filters.gtm) ? { gtmPriority: filters.gtm } : {}),
-    ...(filters.q?.trim() ? { OR: ["name", "accountName", "accountKey", "city", "address", "instagram", "legalEntity", "siren", "phone", "email", "contactName"].map(key => ({ [key]: { contains: filters.q!.trim().slice(0, 200), mode: "insensitive" } })) } : {}),
+    ...(filters.q?.trim() ? { OR: [...["name", "accountName", "accountKey", "city", "address", "instagram", "legalEntity", "siren", "phone", "email", "contactName"].map(key => ({ [key]: { contains: filters.q!.trim().slice(0, 200), mode: "insensitive" } })), ...prospectAreaSearchClauses(filters.q)] } : {}),
   };
   const orderBy: import("@/generated/prisma/client").Prisma.ProspectOrderByWithRelationInput[] =
     filters.sort === "ai_score"

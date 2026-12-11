@@ -336,6 +336,7 @@ model Salon {
   instagramConversations InstagramConversation[]
   tasks            SalesTask[]
   activities       Activity[]
+  tourStops        TourStop[]
   reminders        Reminder[]
   onboardingJobs   OnboardingJob[]
   emailJobs        EmailJob[]
@@ -463,6 +464,7 @@ model Prospect {
 
   tourneeId String?
   tournee   Tournee? @relation(fields: [tourneeId], references: [id], onDelete: SetNull)
+  tourStops TourStop[]
 
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime @default(now())
@@ -487,14 +489,44 @@ model Prospect {
 // A daily prospecting round: 20-30 prospects in one zone, assigned to a commercial.
 model Tournee {
   id           String     @id @default(cuid())
+  name         String? // rep-built tours are named; legacy zone tours are not
   date         DateTime   @db.Date
-  zone         String
+  zone         String? // null for rep-built tours
   assignedToId String?
   assignedTo   User?      @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   createdAt    DateTime   @default(now())
   prospects    Prospect[]
+  stops        TourStop[]
 
-  @@unique([date, zone])
+  @@index([date, zone])
+}
+
+enum TourStopStatus {
+  A_FAIRE
+  FAIT
+  PASSE
+}
+
+// One stop (a Prospect or a Salon) of a rep-built tour.
+model TourStop {
+  id         String         @id @default(cuid())
+  tourneeId  String
+  tournee    Tournee        @relation(fields: [tourneeId], references: [id], onDelete: Cascade)
+  position   Int
+  prospectId String?
+  prospect   Prospect?      @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  salonId    String?
+  salon      Salon?         @relation(fields: [salonId], references: [id], onDelete: Cascade)
+  status     TourStopStatus @default(A_FAIRE)
+  channel    ActivityType? // APPEL or VISITE
+  outcome    String? // key of TOUR_OUTCOMES
+  note       String?        @db.Text
+  doneAt     DateTime?
+  createdAt  DateTime       @default(now())
+
+  @@unique([tourneeId, prospectId])
+  @@unique([tourneeId, salonId])
+  @@index([tourneeId, position])
 }
 
 model Activity {
