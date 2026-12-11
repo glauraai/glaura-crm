@@ -40,6 +40,24 @@ export async function setMemberRole(fd: FormData) {
   redirect(`/administration${error ? `?error=${encodeURIComponent(error)}` : ""}`);
 }
 
+export async function setMemberFounder(fd: FormData) {
+  await requireAdmin();
+  const id = z.string().min(1).parse(fd.get("id"));
+  await prisma.user.update({ where: { id }, data: { isFounder: fd.get("isFounder") === "true" } });
+  revalidatePath("/administration");
+}
+
+export async function saveTierRoutingConfig(fd: FormData) {
+  const me = await requireAdmin();
+  const d = z.object({
+    founderDailyCap: z.coerce.number().int().min(0).max(200),
+    repDailyCap: z.coerce.number().int().min(0).max(200),
+  }).parse(Object.fromEntries(fd));
+  const data = { ...d, tierRoutingEnabled: fd.get("tierRoutingEnabled") === "on", updatedById: me.id };
+  await prisma.crmAutomationConfig.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
+  revalidatePath("/administration");
+}
+
 export async function setMemberBookingUrl(fd: FormData) {
   await requireAdmin();
   const d = z.object({ id: z.string().min(1), bookingUrl }).parse(Object.fromEntries(fd));
