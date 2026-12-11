@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { extractBooksyStaff, trimHtmlForExtraction } from "./extract";
+
+// Booksy ships its Nuxt state as a devalue payload: one flat JSON array where
+// every object/array member is an index into that array. This mirrors the real
+// shape of booksy.com/fr-fr/62880_aimee-beaute… (trimmed to the staff path).
+const payload = [
+  ["ShallowReactive", 1], // 0
+  { data: 2, state: 99 }, // 1
+  ["ShallowReactive", 3], // 2
+  { "business:62880": 4 }, // 3
+  { id: 5, name: 6, staff: 7, reviews: 8 }, // 4
+  62880, // 5
+  "Aimée Beauté", // 6
+  [9, 13, 16, 19, 22], // 7
+  [25], // 8
+  { id: 10, name: 11, type: 12 }, // 9
+  94489, // 10
+  "Kim", // 11
+  "S", // 12
+  { id: 14, name: 15, type: 12 }, // 13
+  94490, // 14
+  "Anne", // 15
+  { id: 17, name: 18, type: 12 }, // 16
+  94491, // 17
+  " ", // 18 — blank name, dropped
+  { id: 20, name: 21, type: 12 }, // 19
+  94492, // 20
+  "kim", // 21 — duplicate (case-insensitive), dropped
+  { id: 23, name: 24, type: 27 }, // 22
+  94493, // 23
+  "Cabine 1", // 24 — a resource, not a person
+  { staff: 26 }, // 25 — review staff must not be picked up
+  [], // 26
+  "R", // 27
+];
+
+const page = (data: unknown) =>
+  `<html><head><script type="application/ld+json">${JSON.stringify({
+    "@type": "NailSalon",
+    name: "Aimée Beauté",
+    makesOffer: [{ name: "Pose gel", price: 35 }],
+  })}</script><script type="application/json" id="__NUXT_DATA__" data-nuxt-data="nuxt-app">${JSON.stringify(
+    data,
+  )}</script></head><body></body></html>`;
+
+describe("extractBooksyStaff", () => {
+  it("reads the business staffers from the Nuxt devalue payload", () => {
+    expect(extractBooksyStaff(page(payload))).toEqual(["Kim", "Anne"]);
+  });
+
+  it("returns [] when the payload is missing or malformed", () => {
+    expect(extractBooksyStaff("<html></html>")).toEqual([]);
+    expect(extractBooksyStaff(page({ not: "an array" }))).toEqual([]);
+    expect(extractBooksyStaff(page([["ShallowReactive", 1], { data: 999 }]))).toEqual([]);
+  });
+
+  it("survives self-referencing payloads without looping", () => {
+    const cyclic = [["ShallowReactive", 1], { data: 2 }, { "business:1": 3 }, { staff: 4, self: 3 }, [5], { name: 6, type: 7 }, "Lin", "S"];
+    expect(extractBooksyStaff(page(cyclic))).toEqual(["Lin"]);
+  });
+});
+
+describe("trimHtmlForExtraction (booksy)", () => {
+  it("lists the Booksy staff alongside the JSON-LD services", () => {
+    const text = trimHtmlForExtraction(page(payload), "booksy");
+    expect(text).toContain("Pose gel");
+    const staff = text.split("STAFF:")[1];
+    expect(staff).toContain("- Kim");
+    expect(staff).toContain("- Anne");
+    expect(staff).not.toContain("(none found)");
+  });
+});
