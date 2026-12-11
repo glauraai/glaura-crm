@@ -570,7 +570,11 @@ function extractTreatwellServices(business: Record<string, unknown> | null): Tri
   return services;
 }
 
-function extractTreatwellHours(business: Record<string, unknown> | null): string[] {
+/**
+ * "Monday: 10:00 - 19:30" lines from a schema.org business node's
+ * `openingHoursSpecification` (Treatwell and Booksy both ship it in JSON-LD).
+ */
+function schemaOrgHoursLines(business: Record<string, unknown> | null): string[] {
   const raw = business?.openingHoursSpecification;
   const specs = Array.isArray(raw) ? raw : raw ? [raw] : [];
   const lines: string[] = [];
@@ -625,7 +629,7 @@ function parseTreatwell($: CheerioAPI): TrimmedSalonData {
     phone,
     bio,
     images: Array.from(images).slice(0, MAX_IMAGES),
-    hoursLines: extractTreatwellHours(business),
+    hoursLines: schemaOrgHoursLines(business),
     services: extractTreatwellServices(business),
     // Real practitioners from the "Rencontrez l'équipe" DOM section (not in JSON-LD).
     staff: extractTreatwellStaff($),
@@ -907,7 +911,7 @@ function parseBooksy($: CheerioAPI, html: string): TrimmedSalonData {
     phone: typeof biz?.telephone === "string" ? biz.telephone.trim() : findTelHref($),
     bio: typeof biz?.description === "string" ? biz.description.trim() : null,
     images: booksyImages(biz?.image),
-    hoursLines: [],
+    hoursLines: schemaOrgHoursLines(biz),
     services,
     staff: extractBooksyStaff(html),
     reviews: [],
