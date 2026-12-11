@@ -10,15 +10,21 @@ import { STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { SubmitButton } from "@/components/SubmitButton";
 import { cn, timeAgo } from "@/lib/utils";
 import { areaLabel } from "@/lib/area-label";
+import { TourSelectionBar } from "@/components/tournees/TourSelectionBar";
+import { getOpenTours } from "@/lib/tournees/queries";
+import { frenchDate } from "@/lib/crm-format";
+
+const SELECTION_FORM = "salon-board-selection";
 
 const BOARD_LIMIT = 300;
 
 export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp: Record<string, string | undefined> }) {
   const q = sp.q?.trim();
   const sort = sp.sort === "recent" ? "recent" : "rank";
-  const [salons, recent] = await Promise.all([
+  const [salons, recent, openTours] = await Promise.all([
     getSalons({ q, sort }, viewer, BOARD_LIMIT),
     q ? Promise.resolve([]) : getRecentlyViewedSalons(viewer),
+    getOpenTours(viewer.id),
   ]);
   const opps = await prisma.opportunity.findMany({
     where: { salonId: { in: salons.map((s) => s.id) } },
@@ -101,9 +107,14 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
                   const area = areaLabel(salon.arrondissement, salon.address);
                   return (
                     <article key={salon.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs">
-                      <Link href={`/salons/${salon.id}`} className="text-sm font-semibold text-slate-900 hover:text-rose-600">
-                        {salon.name}
-                      </Link>
+                      <div className="flex items-start justify-between gap-2">
+                        <Link href={`/salons/${salon.id}`} className="text-sm font-semibold text-slate-900 hover:text-rose-600">
+                          {salon.name}
+                        </Link>
+                        <label className="-m-2 flex h-9 w-9 shrink-0 items-center justify-center">
+                          <input type="checkbox" form={SELECTION_FORM} name="stop" value={`salon:${salon.id}`} aria-label={`Ajouter ${salon.name} à une tournée`} className="h-4 w-4" />
+                        </label>
+                      </div>
                       <div className="mt-1">
                         <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", meta.badgeClass)}>{meta.label}</span>
                       </div>
@@ -152,6 +163,13 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
           );
         })}
       </div>
+
+      {salons.length > 0 && (
+        <TourSelectionBar
+          formId={SELECTION_FORM}
+          openTours={openTours.map((t) => ({ id: t.id, label: `${t.name ?? "Tournée"} · ${frenchDate(t.date)}` }))}
+        />
+      )}
     </div>
   );
 }
