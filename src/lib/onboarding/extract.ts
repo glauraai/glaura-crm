@@ -833,7 +833,60 @@ function booksyImages(image: string | string[] | undefined): string[] {
   return arr.filter((u): u is string => typeof u === "string").slice(0, MAX_IMAGES);
 }
 
-function parseBooksy($: CheerioAPI): TrimmedSalonData {
+// Staff are NOT in the JSON-LD: they live in the Nuxt state, shipped as a
+// devalue payload in <script id="__NUXT_DATA__"> — one flat JSON array where
+// every object/array member is an index into that array, and reactive values
+// are wrapped as ["ShallowReactive", i]. We walk only the fixed path
+// root.data["business:<id>"].staff[] (no generic recursion, so cyclic refs
+// cannot loop) and keep staffers of type "S" (people; "R" = resources).
+
+const NUXT_WRAPPERS = new Set(["ShallowReactive", "Reactive", "ShallowRef", "Ref"]);
+const MAX_WRAPPER_HOPS = 8;
+
+function readNuxtPayload(html: string): unknown[] | null {
+  const raw = cheerio.load(html)("script#__NUXT_DATA__").first().html();
+  const parsed = safeJsonParse<unknown>(raw);
+  return Array.isArray(parsed) ? parsed : null;
+}
+
+/** Value at payload index `ref`, with reactive wrappers unwrapped. */
+function nuxtValue(payload: readonly unknown[], ref: unknown): unknown {
+  let current = ref;
+  for (let hop = 0; hop <= MAX_WRAPPER_HOPS; hop++) {
+    if (typeof current !== "number" || !Number.isInteger(current) || current < 0 || current >= payload.length) return undefined;
+    const value = payload[current];
+    const isWrapper = Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && NUXT_WRAPPERS.has(value[0]);
+    if (!isWrapper) return value;
+    current = value[1];
+  }
+  return undefined;
+}
+
+function nuxtObject(payload: readonly unknown[], ref: unknown): Record<string, unknown> | null {
+  const value = nuxtValue(payload, ref);
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** Real practitioners from the Booksy business's Nuxt `staff` list. Deterministic. */
+export function extractBooksyStaff(html: string): string[] {
+  const payload = readNuxtPayload(html);
+  if (!payload) return [];
+  const data = nuxtObject(payload, nuxtObject(payload, 0)?.data);
+  const businessKey = Object.keys(data ?? {}).find((key) => key.startsWith("business:"));
+  const business = businessKey ? nuxtObject(payload, data?.[businessKey]) : null;
+  const staffRefs = nuxtValue(payload, business?.staff);
+  if (!Array.isArray(staffRefs)) return [];
+
+  const raw = staffRefs.flatMap((ref) => {
+    const staffer = nuxtObject(payload, ref);
+    const name = nuxtValue(payload, staffer?.name);
+    const type = nuxtValue(payload, staffer?.type);
+    return typeof name === "string" && (type === undefined || type === "S") ? [name] : [];
+  });
+  return keepRealStaffNames(raw);
+}
+
+function parseBooksy($: CheerioAPI, html: string): TrimmedSalonData {
   const biz = findBooksyBusiness($);
   const services: TrimmedService[] = [];
   for (const offer of biz?.makesOffer ?? []) {
@@ -856,7 +909,7 @@ function parseBooksy($: CheerioAPI): TrimmedSalonData {
     images: booksyImages(biz?.image),
     hoursLines: [],
     services,
-    staff: [],
+    staff: extractBooksyStaff(html),
     reviews: [],
   };
 }
@@ -1018,7 +1071,7 @@ function parseSourcePage(html: string, sourceType: SourceType): TrimmedSalonData
       : sourceType === "acuity"
         ? parseAcuity(html)
         : sourceType === "booksy"
-          ? parseBooksy($)
+          ? parseBooksy($, html)
           : sourceType === "fresha"
             ? parseFresha(html)
             : parseGeneric($);
@@ -1210,8 +1263,10 @@ export async function extractSalon(
 
   // Reviews come from the page itself, never from the model's output.
   const base = { ...stripPlaceholderSubcategories(output as SalonExtract), reviews: data.reviews };
-  // Acuity staff come from the page's calendars JSON, authoritative over the model.
-  const parsed = sourceType === "acuity" && data.staff.length > 0 ? { ...base, staff: data.staff } : base;
+  // Acuity (calendars JSON) and Booksy (Nuxt payload) staff are parsed
+  // deterministically from the page — authoritative over the model.
+  const deterministicStaff = (sourceType === "acuity" || sourceType === "booksy") && data.staff.length > 0;
+  const parsed = deterministicStaff ? { ...base, staff: data.staff } : base;
   return sourceType === "planity" ? mergePlanityOptions(parsed, html) : parsed;
 }
 
