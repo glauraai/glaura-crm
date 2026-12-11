@@ -69,7 +69,7 @@ export type TourneeProspect = {
 export type TourneeWithProspects = {
   id: string;
   date: Date;
-  zone: string;
+  zone: string | null;
   assignedTo: { id: string; name: string | null; email: string | null } | null;
   prospects: TourneeProspect[];
 };
@@ -77,7 +77,7 @@ export type TourneeWithProspects = {
 // Today's tournées (all zones), most recent first, with their prospects.
 export async function getTodaysTournees(today = new Date(), ownerId?: string): Promise<TourneeWithProspects[]> {
   const tournees = await prisma.tournee.findMany({
-    where: { ...(ownerId ? { assignedToId: ownerId } : {}), OR: [{ date: startOfDay(today) }, { prospects: { some: { status: "EN_TOURNEE", ...(ownerId ? { OR: [{ assignedToId: ownerId }, { assignedToId: null }] } : {}) } } }] },
+    where: { zone: { not: null }, ...(ownerId ? { assignedToId: ownerId } : {}), OR: [{ date: startOfDay(today) }, { prospects: { some: { status: "EN_TOURNEE", ...(ownerId ? { OR: [{ assignedToId: ownerId }, { assignedToId: null }] } : {}) } } }] },
     orderBy: { createdAt: "desc" },
     include: {
       assignedTo: { select: { id: true, name: true, email: true } },
