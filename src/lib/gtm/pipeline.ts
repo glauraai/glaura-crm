@@ -376,6 +376,7 @@ export async function runEnrichmentAndRankingPipeline(
           siret: s.siret ?? company.siret ?? undefined,
           gtmScore: Math.round(tamResult.tamFitScore),
           gtmPriority: tamResult.tamTier,
+          tamTier: tamResult.tamTier,
           gtmAngle: null,
           gtmScoreBreakdown: breakdownPayload,
           gtmScoredAt: now,

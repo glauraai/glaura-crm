@@ -224,7 +224,8 @@ export async function runGtmRescoreAndSnapshots(now = new Date(), limit = 5000) 
       where: { id: s.id },
       data: {
         gtmScore: result.score,
-        gtmPriority: result.priority,
+        // A TAM v5 tier (when set) is authoritative: do not overwrite it with the fit-score priority.
+        gtmPriority: s.tamTier ?? result.priority,
         gtmAngle: result.angle,
         gtmScoreBreakdown: {
           ...existingBd,

@@ -226,6 +226,7 @@ model User {
   lastLogin       DateTime?
   accessGrantedAt DateTime? // explicit approval from the team administration
   bookingUrl      String? // personal demo calendar, used by the outreach /demo/<token> redirect
+  isFounder       Boolean   @default(false) // receives S-tier accounts from the tier router
 
   tasks             SalesTask[]
   assignedProspects Prospect[]      @relation("ProspectOwner")
@@ -318,6 +319,8 @@ model Salon {
   gtmAngle             String?
   gtmScoreBreakdown    Json?
   gtmScoredAt          DateTime?
+  tamTier              String? // TAM v5 tier (S | S_A_SOURCER | A | B | C | D | A_SOURCER), mirrors Prospect.tamTier
+  routedAt             DateTime? // when the tier router assigned this salon
   prepBriefJson        Json?
   prepBriefUpdatedAt   DateTime?
 
@@ -361,6 +364,7 @@ model Salon {
   @@index([airtableBaseId])
   @@index([archivedAt])
   @@index([gtmPriority, gtmScore])
+  @@index([tamTier])
   @@index([acquisitionChannel])
 }
 
@@ -436,6 +440,7 @@ model Prospect {
   assignedToId String?
   assignedTo   User?       @relation("ProspectOwner", fields: [assignedToId], references: [id], onDelete: SetNull)
   claimedAt    DateTime? // timestamp of rep portfolio self-claim
+  routedAt     DateTime? // when the tier router assigned this prospect
   tasks        SalesTask[]
 
   // GTM 1 bis 100-pt scoring & C-tier B2B nurture tracking
@@ -1240,6 +1245,9 @@ model CrmAutomationConfig {
   id                    String   @id @default("default")
   cTierNurtureEnabled   Boolean  @default(false) // OFF by default until B2B legal copy validated
   decemberPauseEnabled  Boolean  @default(true)
+  tierRoutingEnabled    Boolean  @default(false) // OFF until the founders/reps lanes are validated
+  founderDailyCap       Int      @default(10)
+  repDailyCap           Int      @default(15)
   inactivityWarningDays Int      @default(75)
   inactivityReleaseDays Int      @default(90)
   updatedById           String?
