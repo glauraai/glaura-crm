@@ -12,6 +12,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
     ["/taches", manager ? "Suivi des actions" : "Mes tâches", "✓"],
     ["/suggestions", "Suggestions IA", "✦"],
     ["/prospection", "Prospection", "⌕"],
+    ["/tournees", "Tournées", "⚑"],
     ["/salons", "Salons et suivi", "▤"],
     ["/tarifs", "Tarifs & Paiement", "€"],
     ["/remuneration", manager ? "Commissions & Paie" : "Ma rémunération", "◈"],

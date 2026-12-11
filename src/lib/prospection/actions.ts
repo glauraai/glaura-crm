@@ -35,7 +35,7 @@ export async function generateTournee(fd: FormData) {
     await activeAssignee(d.assignedToId);
     const today = new Date(`${parisDateInput()}T00:00:00Z`);
     await prisma.$transaction(async (tx) => {
-      const existing = await tx.tournee.findUnique({ where: { date_zone: { date: today, zone: d.zone } } });
+      const existing = await tx.tournee.findFirst({ where: { date: today, zone: d.zone }, select: { id: true } });
       if (existing) throw new Error("Une tournée existe déjà pour cette zone aujourd’hui. Utilisez l’attribution depuis la base de prospects pour répartir le travail.");
       const picked = await tx.prospect.findMany({
         where: { zone: d.zone, status: "NOUVEAU", assignedToId: null, tier: { gte: d.minTier } },
@@ -54,7 +54,9 @@ export async function generateTournee(fd: FormData) {
 export async function assignProspects(fd: FormData) {
   await requireManager();
   return withErrorBanner(async () => {
-    const ids = z.array(z.string().min(1)).min(1).max(100).parse(fd.getAll("prospectId"));
+    // Rows are selected with the shared `stop` checkboxes ("prospect:<id>"); `prospectId` is the legacy field.
+    const picked = [...fd.getAll("prospectId"), ...fd.getAll("stop").filter((v): v is string => typeof v === "string" && v.startsWith("prospect:")).map(v => v.slice("prospect:".length))];
+    const ids = z.array(z.string().min(1)).min(1).max(100).parse([...new Set(picked)]);
     const requestKey = z.uuid().parse(fd.get("requestKey"));
     const assignedToId = z.string().min(1).parse(fd.get("assignedToId"));
     const title = z.string().trim().min(1).max(200).parse(fd.get("title"));
