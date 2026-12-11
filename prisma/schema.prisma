@@ -441,6 +441,7 @@ model Prospect {
   claimedAt    DateTime? // timestamp of rep portfolio self-claim
   routedAt     DateTime? // when the tier router assigned this prospect
   tasks        SalesTask[]
+  outboundDm   OutboundDm?
 
   // GTM 1 bis 100-pt scoring & C-tier B2B nurture tracking
   gtmScore          Int?
@@ -1216,6 +1217,8 @@ model CrmAutomationConfig {
   tierRoutingEnabled    Boolean  @default(false) // OFF until the founders/reps lanes are validated
   founderDailyCap       Int      @default(10)
   repDailyCap           Int      @default(15)
+  igOutboundDailyCap    Int      @default(25)
+  igOutboundTemplate    String?  @db.Text // null = code default
   inactivityWarningDays Int      @default(75)
   inactivityReleaseDays Int      @default(90)
   updatedById           String?
@@ -1244,4 +1247,23 @@ model SalonView {
 
   @@unique([userId, salonId])
   @@index([userId, viewedAt])
+}
+
+// Assisted Instagram outbound (tiers B/C/D): one row per prospect ever, never re-DM.
+model OutboundDm {
+  id             String    @id @default(cuid())
+  prospectId     String    @unique
+  prospect       Prospect  @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  handle         String
+  text           String    @db.Text
+  status         String    @default("SENT") // SENT | REPLIED | SKIPPED
+  sentAt         DateTime?
+  sentById       String?
+  skipReason     String?
+  repliedAt      DateTime?
+  conversationId String?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, sentAt])
+  @@index([handle])
 }
