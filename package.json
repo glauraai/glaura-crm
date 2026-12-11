@@ -22,6 +22,7 @@
     "focus:split-backlog": "tsx scripts/split-warm-backlog.ts",
     "salons:enrich-google": "tsx scripts/enrich-salons-google.ts",
     "prospect:sweep": "tsx scripts/prospect-sweep.ts",
+    "gtm:route": "tsx scripts/route-tiers.ts",
     "fit:dry-run": "tsx scripts/fit-score-dry-run.ts",
     "prospect:ig": "tsx scripts/prospect-enrich-ig.ts",
     "prospect:google": "tsx scripts/prospect-enrich-google.ts",

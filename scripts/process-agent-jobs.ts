@@ -7,6 +7,7 @@ import { evaluateTranscriptWithMentor, runWeeklyPlaybookLearning } from "@/lib/a
 import { runPortfolioInactivitySweep } from "@/lib/agents/inactivity";
 import { runGtmRescoreAndSnapshots } from "@/lib/gtm/routing";
 import { runEnrichmentAndRankingPipeline } from "@/lib/gtm/pipeline";
+import { runTierAssignment } from "@/lib/gtm/tier-assignment";
 
 const LOOP = process.argv.includes("--loop");
 const POLL_MS = 20_000;
@@ -123,6 +124,13 @@ async function runOnce() {
       console.log("[agents-worker] GTM 1 bis rescore & snapshots:", gtm);
     } catch (err) {
       console.error("[agents-worker] GTM rescore error:", err);
+    }
+
+    try {
+      const tiers = await runTierAssignment();
+      console.log("[agents-worker] GTM tier routing:", tiers);
+    } catch (err) {
+      console.error("[agents-worker] GTM tier routing error:", err);
     }
 
     try {
