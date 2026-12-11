@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaLabel, areaSearchClauses } from "./area-label";
+import { areaLabel, areaSearchClauses, prospectAreaSearchClauses } from "./area-label";
 
 describe("areaLabel", () => {
   it("shows the full postcode", () => {
@@ -56,5 +56,22 @@ describe("areaSearchClauses", () => {
     expect(areaSearchClauses("Salon Kim")).toEqual([]);
     expect(areaSearchClauses("06 62 15 20 68")).toEqual([]);
     expect(areaSearchClauses("")).toEqual([]);
+  });
+});
+
+describe("prospectAreaSearchClauses", () => {
+  it("matches the prospect postcode and address", () => {
+    expect(prospectAreaSearchClauses("6e")).toEqual([
+      { postalCode: { in: ["75006"] } },
+      { address: { contains: "75006" } },
+    ]);
+  });
+
+  it("matches a whole department by postcode prefix", () => {
+    expect(prospectAreaSearchClauses("92")).toEqual([{ postalCode: { startsWith: "92" } }]);
+  });
+
+  it("ignores anything that is not an area", () => {
+    expect(prospectAreaSearchClauses("Lucie")).toEqual([]);
   });
 });

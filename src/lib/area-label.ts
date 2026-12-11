@@ -20,16 +20,30 @@ export function areaLabel(
   return raw && raw.length <= MAX_FREE_TEXT ? raw : null;
 }
 
-// Extra OR clauses for the salon search when the query names an area:
-// "75006", "6", "6e", "Paris 6e" match that postcode; "92" matches the
-// whole department. Returns [] for any other query.
-export function areaSearchClauses(query: string): Prisma.SalonWhereInput[] {
+type AreaQuery = { postals: string[] } | { department: string };
+
+// "75006", "6", "6e", "Paris 6e" name a postcode (both for the 16th);
+// "92" names a whole department. Anything else is not an area.
+function parseAreaQuery(query: string): AreaQuery | null {
   const q = query.trim();
   const postal = postalFromArrondissement(q);
-  if (postal) {
-    const postals = SIXTEENTH.includes(postal) ? SIXTEENTH : [postal];
-    return [{ arrondissement: { in: postals } }, { address: { contains: postal } }];
-  }
-  if (DEPARTMENT.test(q)) return [{ arrondissement: { startsWith: q } }];
-  return [];
+  if (postal) return { postals: SIXTEENTH.includes(postal) ? SIXTEENTH : [postal] };
+  return DEPARTMENT.test(q) ? { department: q } : null;
+}
+
+// Extra OR clauses for the salon search when the query names an area.
+// Salon.arrondissement holds the postcode for most salons.
+export function areaSearchClauses(query: string): Prisma.SalonWhereInput[] {
+  const area = parseAreaQuery(query);
+  if (!area) return [];
+  if ("department" in area) return [{ arrondissement: { startsWith: area.department } }];
+  return [{ arrondissement: { in: area.postals } }, { address: { contains: area.postals[0] } }];
+}
+
+// Same for the prospect pool, which stores the postcode in its own column.
+export function prospectAreaSearchClauses(query: string): Prisma.ProspectWhereInput[] {
+  const area = parseAreaQuery(query);
+  if (!area) return [];
+  if ("department" in area) return [{ postalCode: { startsWith: area.department } }];
+  return [{ postalCode: { in: area.postals } }, { address: { contains: area.postals[0] } }];
 }
