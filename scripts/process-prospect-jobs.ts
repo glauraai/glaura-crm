@@ -9,6 +9,8 @@ async function main() {
   const stopQualification = process.argv.includes("--loop") ? startLeadQualificationWorker() : () => {};
   const { startOutreachWorker } = await import("../src/lib/outreach/engine");
   const stopOutreach = process.argv.includes("--loop") ? startOutreachWorker() : () => {};
+  const { startIgOutboundReplyMatcher } = await import("../src/lib/gtm/ig-outbound");
+  const stopIgOutbound = process.argv.includes("--loop") ? startIgOutboundReplyMatcher() : () => {};
   const { startInstagramSyncWorker } = await import("../src/lib/instagram-inbox/jobs");
   const stopHistorySync = process.argv.includes("--loop") ? startInstagramSyncWorker() : () => {};
   const { startFirebaseInboxSync } = await import("../src/lib/instagram-inbox/firebase-sync");
@@ -56,6 +58,7 @@ async function main() {
   stopHistorySync();
   stopQualification();
   stopOutreach();
+  stopIgOutbound();
   await prisma.$disconnect();
 }
 main().catch(() => { console.error("Le service de prospection a rencontré une erreur."); process.exitCode = 1; });

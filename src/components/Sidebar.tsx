@@ -18,7 +18,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
     ["/remuneration", manager ? "Commissions & Paie" : "Ma rémunération", "◈"],
     ["/playbook", "Playbook", "☰"],
     ["/liens", "Liens utiles", "⧉"],
-    ...(canAccessInstagram(user) ? [["/instagram", "Messagerie Instagram", "◎"], ["/automatisations", "Automatisations", "⟳"]] : []),
+    ...(canAccessInstagram(user) ? [["/instagram", "Messagerie Instagram", "◎"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] : []),
     ...(manager ? [["/modeles", "Modèles d’email", "✉"]] : []),
     ...(admin ? [["/onboarding", "Création de comptes salons", "↗"], ["/administration", "Équipe et accès", "⚙"]] : []),
   ];
