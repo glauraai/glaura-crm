@@ -13,6 +13,8 @@ set -euo pipefail
 
 HOST="${CRM_HOST:-root@188.245.250.151}"
 IMAGE="ghcr.io/glaura-ai/glaura-crm"
+# Build cache kept on the host after each build (each build adds several GB).
+CACHE_KEEP="${CRM_BUILD_CACHE_KEEP:-4gb}"
 
 git fetch -q origin
 SHA="$(git rev-parse --verify "${1:-origin/main}^{commit}")"
@@ -24,3 +26,8 @@ git archive "${SHA}" | ssh "${HOST}" "docker build --quiet \
   -t ${IMAGE}:latest -t ${IMAGE}:sha-${SHA} -"
 
 echo "==> Built ${IMAGE}:latest = sha-${SHA}"
+
+# Cap the host build cache so repeated deploys do not fill the disk. Never
+# fails the build: the image is already tagged at this point.
+ssh "${HOST}" "docker builder prune -f --keep-storage ${CACHE_KEEP} >/dev/null && df -h / | tail -1" \
+  || echo "==> Warning: build cache prune failed (image is built, safe to deploy)"
