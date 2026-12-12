@@ -21,13 +21,13 @@ export type SignupStartedInput = AttributionInput & {
   targetUid: string;
   email: string;
   salonName: string;
-  bookingUrl: string;
+  bookingUrl?: string;
   contactName?: string;
   phone?: string;
   /** Already-normalized bare handle (the route normalizes). */
   instagramHandle?: string | null;
   planCode?: ProPlanCode;
-  onboardingFlow?: "demo";
+  onboardingFlow?: "demo" | "self_serve";
 };
 
 /** Labels a fresh signup may overwrite. `import_failed` is included so a salon
@@ -46,7 +46,8 @@ export async function registerSignupStarted(
   input: SignupStartedInput,
 ): Promise<{ salonId: string; created: boolean }> {
   const externalRef = `self_serve:${input.targetUid}`;
-  const { bookingTool } = detectBookingTool(input.bookingUrl);
+  const bookingUrl = input.bookingUrl?.trim() || null;
+  const bookingTool = bookingUrl ? detectBookingTool(bookingUrl).bookingTool : null;
   const contactFields = {
     name: input.salonName,
     phone: input.phone ?? null,
@@ -54,7 +55,7 @@ export async function registerSignupStarted(
     contactEmail: input.email,
     instagram: input.instagramHandle ?? null,
     bookingTool,
-    bookingUrl: input.bookingUrl,
+    bookingUrl,
   };
 
   const existing = await prisma.salon.findFirst({

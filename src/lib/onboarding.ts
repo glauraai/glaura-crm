@@ -81,8 +81,11 @@ export type OnboardingOverrides = {
   activationPreview?: boolean | null;
   planCode?: ProPlanCode | null;
   trialPeriodDays?: number | null;
-  /** "demo": the salon books a sales demo instead of picking a plan. */
-  onboardingFlow?: "demo" | null;
+  /** "demo": the salon books a sales demo instead of picking a plan.
+   *  "self_serve": /pro/creer-ma-page unlisted account + AI portal onboarding. */
+  onboardingFlow?: "demo" | "self_serve" | null;
+  /** When true in enrich mode, sends the passwordless magic-link email + smsmode SMS on completion. */
+  sendReadyNotification?: boolean | null;
   /** Public website origin captured by the portal before OAuth. */
   publicBaseUrl?: "https://glaura.ai" | "https://staging-1.glaura.ai" | null;
   /** Meta-returned fields for the Instagram account that completed OAuth. The

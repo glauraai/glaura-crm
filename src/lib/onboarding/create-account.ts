@@ -59,7 +59,7 @@ import { geocode } from "./geocode";
 import { hoursToTiming, type Timing } from "./hours";
 import { rehostSalonImages } from "./images";
 import { maybeSendWelcomeEmail } from "./welcome-email";
-import { maybeSendMagicLinkEmail } from "./magic-link";
+import { maybeSendMagicLinkEmail, maybeSendReadyNotifications } from "./magic-link";
 import { isPlaceholderProfile, REPAIRED_ACCOUNT_WARNING, usableSalonName } from "./placeholder";
 import type { OnboardingHints, OnboardingOverrides, OnboardingResult } from "@/lib/onboarding";
 
@@ -643,12 +643,35 @@ async function enrichExistingAccount(
     warnings,
   );
 
-  // No welcome email in enrich mode: the salon self-registered and is already
-  // in the portal, so there are no credentials to deliver.
+  // For `/pro/creer-ma-page` self-serve signups (sendReadyNotification), mark
+  // the profile ready and deliver the passwordless magic link by email + SMS.
+  let welcomeEmailSent = false;
+  const resolvedEmail = (existingData?.email ?? overrides.loginEmail ?? "").trim();
+  const resolvedPhone = (
+    hints?.phone ??
+    (typeof existingData?.phone === "string" && existingData.phone
+      ? `${typeof existingData?.countryCode === "string" ? existingData.countryCode : "+33"}${existingData.phone}`
+      : "")
+  ).trim();
+  if (overrides.sendReadyNotification) {
+    await profileRef
+      .set({ proOnboardingStatus: "onboarding_ready", updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+      .catch(() => undefined);
+    const ready = await maybeSendReadyNotifications({
+      uid,
+      email: resolvedEmail,
+      phone: resolvedPhone || undefined,
+      salonName: (existingData?.companyName as string | undefined) ?? extract.salon.name ?? null,
+    });
+    welcomeEmailSent = ready.emailSent;
+    if (ready.emailError) warnings.push(`Ready email failed for ${resolvedEmail}: ${ready.emailError}`);
+    if (ready.smsError) warnings.push(`Ready SMS failed for ${resolvedPhone}: ${ready.smsError}`);
+  }
+
   return {
     status: "success",
     ownerId: uid,
-    email: existingData?.email ?? overrides.loginEmail ?? null,
+    email: resolvedEmail || null,
     password: null,
     address: existingData?.address ?? null,
     lat: null,
@@ -656,7 +679,7 @@ async function enrichExistingAccount(
     serviceCount,
     agentCount,
     reviewCount,
-    welcomeEmailSent: false,
+    welcomeEmailSent,
     sourceType: source.sourceType,
     url: source.url,
     warnings,
