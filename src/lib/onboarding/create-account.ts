@@ -576,7 +576,9 @@ async function enrichExistingAccount(
       error: `Enrich target userProfile/${uid} does not exist; portal must create the account before enqueuing.`,
     });
   }
-  const existingData = existing.data() as { email?: string; address?: string } | undefined;
+  const existingData = existing.data() as
+    | { email?: string; address?: string; phone?: string; countryCode?: string; companyName?: string }
+    | undefined;
 
   // Opening hours from the scrape; images re-hosted into the EU media bucket.
   const { timing, days } = hoursToTiming(extract.salon.hours);

@@ -47,7 +47,7 @@ export async function registerSignupStarted(
 ): Promise<{ salonId: string; created: boolean }> {
   const externalRef = `self_serve:${input.targetUid}`;
   const bookingUrl = input.bookingUrl?.trim() || null;
-  const bookingTool = bookingUrl ? detectBookingTool(bookingUrl).bookingTool : null;
+  const bookingTool = bookingUrl ? detectBookingTool(bookingUrl).bookingTool : ("NONE" as const);
   const contactFields = {
     name: input.salonName,
     phone: input.phone ?? null,
