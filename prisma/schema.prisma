@@ -799,6 +799,7 @@ model InstagramConversation {
   qualificationError String?
   messages      InstagramMessage[]
   outreach      OutreachSequence?
+  commentReplies CommentReply[]
 
   @@index([salonId])
   @@index([lastMessageAt])
@@ -1298,4 +1299,61 @@ model OutboundDm {
 
   @@index([status, sentAt])
   @@index([handle])
+}
+
+// Instagram comment-to-DM: a keyword commented on a @glaura.app post triggers ONE Meta
+// "private reply" DM (ideas ported from OpenReply, MIT). Ships OFF: nothing is queued or
+// sent unless env COMMENT_TRIGGERS_ENABLED=true AND the trigger itself is enabled.
+model CommentTrigger {
+  id              String         @id @default(cuid())
+  name            String
+  keywords        String[]
+  matchMode       String         @default("WORD") // WORD | PARTIAL
+  mediaId         String? // null = all posts
+  dmText          String         @db.Text // placeholders: {lien_demo}, {nom}
+  publicReplyText String?
+  enrolOnReply    Boolean        @default(true)
+  enabled         Boolean        @default(false)
+  // Set each time the trigger is switched on: older comments (poller backfill) never fire it.
+  enabledAt       DateTime?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  replies         CommentReply[]
+}
+
+// One row per received comment (commentId is unique: Meta allows a single private reply per
+// comment, so re-delivered webhooks and poller re-reads are no-ops).
+// Link design: linkToken is generated here and later reused as OutreachSequence.linkToken
+// when the commenter replies, so the /demo/<token> link sent in the DM keeps working and is
+// attributed to the sequence. No OutreachSequence exists before the commenter replies
+// (Meta forbids a second DM until they do), so the sequence cannot start early.
+// FK: onDelete SetNull on the trigger, so deleting a trigger keeps the send log/idempotency
+// rows (re-creating a trigger must not re-DM an already-answered comment).
+model CommentReply {
+  id                String                 @id @default(cuid())
+  commentId         String                 @unique
+  triggerId         String?
+  trigger           CommentTrigger?        @relation(fields: [triggerId], references: [id], onDelete: SetNull)
+  mediaId           String
+  commenterId       String?
+  commenterUsername String?
+  commentText       String                 @db.Text
+  matchedKeyword    String
+  status            String                 @default("PENDING") // PENDING | SENT | SKIPPED | FAILED
+  skipReason        String?
+  lastError         String?
+  attempts          Int                    @default(0)
+  leaseAt           DateTime?
+  nextAttemptAt    DateTime? // retry back-off
+  conversationId    String?
+  conversation      InstagramConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  linkToken         String                 @unique @default(uuid())
+  linkClicks        Int                    @default(0)
+  commentedAt       DateTime
+  sentAt            DateTime?
+  createdAt         DateTime               @default(now())
+
+  @@index([status, createdAt])
+  @@index([triggerId])
 }

@@ -64,8 +64,10 @@ const BodySchema = z.object({
    * preview for human review. Default: instagram. */
   identityChannel: z.enum(["instagram", "sms", "laura_demo"]).optional(),
   planCode: proPlanCodeSchema.optional(),
-  /** "demo": no plan or trial; the salon books a sales demo after the preview. */
-  onboardingFlow: z.literal("demo").optional(),
+  /** "demo": no plan or trial; the salon books a sales demo after the preview.
+   *  "self_serve": /pro/creer-ma-page unlisted account + AI portal onboarding. */
+  onboardingFlow: z.enum(["demo", "self_serve"]).optional(),
+  sendReadyNotification: z.boolean().optional().default(false),
   trialPeriodDays: z.number().int().min(0).max(30).optional(),
   /** Origin is selected by the trusted portal environment before OAuth. Keep
    * the allowlist explicit so notification links can never become an open
@@ -147,12 +149,13 @@ export async function POST(req: NextRequest) {
 
   // Enrich: attach the catalog onto the portal-created account.
   // Create: the worker provisions the live account + sends the magic-link email.
+  const isSelfServeUnlisted = body.onboardingFlow === "self_serve";
   const config: OnboardingOverrides = isEnrich
     ? {
         mode: "enrich",
         targetUid: body.targetUid,
         loginEmail: body.email,
-        enable: body.activationPreview ? false : true,
+        enable: body.activationPreview || isSelfServeUnlisted ? false : true,
         agentCount: body.agentCount ?? 0,
         reviewTarget: body.reviewTarget ?? 0,
         activationPreview: body.activationPreview,
@@ -160,6 +163,7 @@ export async function POST(req: NextRequest) {
         planCode: body.planCode,
         trialPeriodDays: body.trialPeriodDays,
         onboardingFlow: body.onboardingFlow,
+        sendReadyNotification: body.sendReadyNotification || isSelfServeUnlisted,
         publicBaseUrl: body.publicBaseUrl,
         verifiedInstagramHandle: body.instagramHandle,
         verifiedInstagramDisplayName: body.instagramDisplayName,
@@ -185,8 +189,12 @@ export async function POST(req: NextRequest) {
               instagram: body.instagramHandle ?? null,
               bookingTool,
               bookingUrl: body.bookingUrl,
-              status: body.activationPreview ? "INTERESSE" : "SIGNE",
-              accountStatusLabel: body.activationPreview ? "pro_preview" : "self_serve",
+              status: body.activationPreview || isSelfServeUnlisted ? "INTERESSE" : "SIGNE",
+              accountStatusLabel: body.activationPreview
+                ? "pro_preview"
+                : isSelfServeUnlisted
+                  ? "self_serve_onboarding"
+                  : "self_serve",
               ...(body.identityChannel === "laura_demo" ? { sourceLabel: LAURA_ESSAI_SOURCE } : {}),
               ...attributionPatch,
             },
@@ -207,8 +215,12 @@ export async function POST(req: NextRequest) {
               bookingUrl: body.bookingUrl,
               source: "IMPORT",
               externalRef,
-              status: body.activationPreview ? "INTERESSE" : "SIGNE",
-              accountStatusLabel: body.activationPreview ? "pro_preview" : "self_serve",
+              status: body.activationPreview || isSelfServeUnlisted ? "INTERESSE" : "SIGNE",
+              accountStatusLabel: body.activationPreview
+                ? "pro_preview"
+                : isSelfServeUnlisted
+                  ? "self_serve_onboarding"
+                  : "self_serve",
               ...(body.identityChannel === "laura_demo" ? { sourceLabel: LAURA_ESSAI_SOURCE } : {}),
               ...attributionPatch,
             },

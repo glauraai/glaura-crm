@@ -9,6 +9,8 @@ async function main() {
   const stopQualification = process.argv.includes("--loop") ? startLeadQualificationWorker() : () => {};
   const { startOutreachWorker } = await import("../src/lib/outreach/engine");
   const stopOutreach = process.argv.includes("--loop") ? startOutreachWorker() : () => {};
+  const { startCommentTriggerWorker } = await import("../src/lib/comment-triggers/worker");
+  const stopCommentTriggers = process.argv.includes("--loop") ? startCommentTriggerWorker() : () => {};
   const { startIgOutboundReplyMatcher } = await import("../src/lib/gtm/ig-outbound");
   const stopIgOutbound = process.argv.includes("--loop") ? startIgOutboundReplyMatcher() : () => {};
   const { startInstagramSyncWorker } = await import("../src/lib/instagram-inbox/jobs");
@@ -58,6 +60,7 @@ async function main() {
   stopHistorySync();
   stopQualification();
   stopOutreach();
+  stopCommentTriggers();
   stopIgOutbound();
   await prisma.$disconnect();
 }

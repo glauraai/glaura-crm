@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ store: vi.fn() }));
+const state = vi.hoisted(() => ({ store: vi.fn(), ingest: vi.fn() }));
+vi.mock("@/lib/comment-triggers/ingest", () => ({ ingestComment: state.ingest }));
 vi.mock("./store", () => ({ storeInstagramMessage: state.store }));
 import { GET, POST } from "@/app/api/instagram/webhook/route";
 beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("META_APP_SECRET", "secret"); vi.stubEnv("IG_GRAPH_USER_ID", "glaura-ig"); vi.stubEnv("IG_WEBHOOK_VERIFY_TOKEN", "verify"); });
@@ -33,4 +34,19 @@ it("returns a retryable status if storage fails", async () => {
   state.store.mockRejectedValueOnce(new Error("DB unavailable"));
   const response = await POST(request([{ id: "glaura-ig", messaging: [{ sender: { id: "customer" }, recipient: { id: "glaura-ig" }, timestamp: Date.now(), message: { mid: "m1", text: "Bonjour" } }] }]));
   expect(response.status).toBe(503);
+});
+
+const commentChange = (value: unknown) => ({ field: "comments", value });
+it("enqueues top-level comments from our account", async () => {
+  const value = { id: "cm1", text: "DEMO", from: { id: "u1", username: "lea" }, media: { id: "post1" } };
+  expect((await POST(request([{ id: "glaura-ig", changes: [commentChange(value)] }]))).status).toBe(200);
+  expect(state.ingest).toHaveBeenCalledWith(expect.objectContaining({ commentId: "cm1", mediaId: "post1", text: "DEMO", fromId: "u1", fromUsername: "lea" }), ["glaura-ig"]);
+});
+it("ignores comment replies, other accounts and forged comment payloads", async () => {
+  const value = { id: "cm1", text: "DEMO", from: { id: "u1" }, media: { id: "post1" } };
+  await POST(request([{ id: "glaura-ig", changes: [commentChange({ ...value, parent_id: "cm0" })] }]));
+  await POST(request([{ id: "other", changes: [commentChange(value)] }]));
+  const forged = new Request("https://crm.example/api/instagram/webhook", { method: "POST", body: JSON.stringify({ object: "instagram", entry: [{ id: "glaura-ig", changes: [commentChange(value)] }] }), headers: { "x-hub-signature-256": "sha256=bad" } });
+  expect((await POST(forged)).status).toBe(403);
+  expect(state.ingest).not.toHaveBeenCalled();
 });
