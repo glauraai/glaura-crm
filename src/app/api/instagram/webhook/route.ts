@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { verifyMetaSignature } from "@/lib/instagram-inbox/security";
 import { storeInstagramMessage } from "@/lib/instagram-inbox/store";
+import { ingestComment } from "@/lib/comment-triggers/ingest";
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
@@ -11,7 +12,8 @@ export async function GET(request: Request) {
 }
 
 const eventSchema = z.object({ sender: z.object({ id: z.string() }), recipient: z.object({ id: z.string() }), timestamp: z.number(), message: z.object({ mid: z.string(), text: z.string().optional(), is_echo: z.boolean().optional(), attachments: z.array(z.unknown()).optional() }).optional() });
-const payloadSchema = z.object({ object: z.literal("instagram"), entry: z.array(z.object({ id: z.string(), messaging: z.array(z.unknown()).optional() })).max(100) });
+const commentChangeSchema = z.object({ field: z.literal("comments"), value: z.object({ id: z.string(), text: z.string().optional(), parent_id: z.string().optional(), from: z.object({ id: z.string(), username: z.string().optional() }).optional(), media: z.object({ id: z.string() }).optional() }) });
+const payloadSchema = z.object({ object: z.literal("instagram"), entry: z.array(z.object({ id: z.string(), messaging: z.array(z.unknown()).optional(), changes: z.array(z.unknown()).optional() })).max(100) });
 export async function POST(request: Request) {
   if (Number(request.headers.get("content-length")) > 1024 * 1024) return new Response("Demande trop volumineuse", { status: 413 });
   const body = await request.text();
@@ -24,6 +26,13 @@ export async function POST(request: Request) {
   try {
     for (const entry of payload.entry) {
       if (entry.id !== accountId) continue;
+      for (const raw of entry.changes ?? []) {
+        const parsed = commentChangeSchema.safeParse(raw);
+        const v = parsed.success ? parsed.data.value : null;
+        // Replies to comments (parent_id) are not triggers; only top-level comments are.
+        if (!v || !v.text || !v.media || v.parent_id) continue;
+        await ingestComment({ commentId: v.id, mediaId: v.media.id, text: v.text, fromId: v.from?.id, fromUsername: v.from?.username, commentedAt: new Date() }, [accountId]);
+      }
       for (const raw of entry.messaging ?? []) {
         const parsed = eventSchema.safeParse(raw);
         if (!parsed.success || !parsed.data.message) continue;

@@ -10,6 +10,8 @@ import { fetchTemplateStatuses } from "@/lib/outreach/templates";
 import { saveCrmAutomationConfig } from "@/lib/agents/actions";
 import { isDecemberPause } from "@/lib/gtm/scoring";
 import { SubmitButton } from "@/components/SubmitButton";
+import { CommentTriggers } from "@/components/automations/CommentTriggers";
+import { commentTriggersEnabled, since24h } from "@/lib/comment-triggers/config";
 const card = "rounded-xl border border-slate-200 bg-white p-5";
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "En cours", STOPPED: "Arrêtées", DONE: "Terminées" };
 const STOPS = ["Le contact répond (sauf s’il envoie seulement son numéro : la séquence passe alors sur WhatsApp)", "Le lead est qualifié froid", "Une démo est réservée", "Le contact écrit STOP sur WhatsApp", "Le salon est signé ou pas intéressé", "La conversation est marquée traitée ou la séquence est arrêtée à la main"];
@@ -20,13 +22,16 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
   const s: OutreachSettings = await getOutreachSettings();
   const killed = s.enabled && !outreachActive(s);
   const waReady = !!process.env.META_SYSTEM_USER_TOKEN?.trim() && !!process.env.WHATSAPP_OUTREACH_PHONE_NUMBER_ID?.trim();
-  const [byStatus, activeByStep, byReason, recent, templateStatuses, crmConfig] = await Promise.all([
+  const [byStatus, activeByStep, byReason, recent, templateStatuses, crmConfig, triggers, sentByTrigger, commentReplies] = await Promise.all([
     prisma.outreachSequence.groupBy({ by: ["status"], _count: { _all: true } }),
     prisma.outreachSequence.groupBy({ by: ["step"], where: { status: "ACTIVE" }, _count: { _all: true } }),
     prisma.outreachSequence.groupBy({ by: ["stopReason"], where: { status: "STOPPED" }, _count: { _all: true } }),
     prisma.outreachSequence.findMany({ orderBy: { startedAt: "desc" }, take: 20, include: { conversation: { select: { id: true, username: true } } } }),
     fetchTemplateStatuses([s.template1, s.template2]),
     prisma.crmAutomationConfig.findUnique({ where: { id: "default" } }),
+    prisma.commentTrigger.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.commentReply.groupBy({ by: ["triggerId"], where: { status: "SENT", sentAt: { gt: since24h() } }, _count: { _all: true } }),
+    prisma.commentReply.findMany({ orderBy: { createdAt: "desc" }, take: 20, include: { trigger: { select: { name: true } } } }),
   ]);
   const cTierEnabled = crmConfig?.cTierNurtureEnabled ?? false;
   const decPauseEnabled = crmConfig?.decemberPauseEnabled ?? true;
@@ -47,6 +52,10 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
     <OutreachFlow initial={initial} enabled={s.enabled} active={outreachActive(s)} killed={killed} waReady={waReady} defaultLink={calendarUrlOf({ calendarUrl: null })}
       stepCounts={Array.from({ length: OUTREACH_STEP_COUNT }, (_, i) => count(activeByStep, r => r.step, i))} stats={stats} stops={STOPS} templateStatuses={templateStatuses}
       saveAction={saveAutomationSettings} toggleAction={toggleAutomation} />
+
+    <CommentTriggers globalEnabled={commentTriggersEnabled()}
+      triggers={triggers.map(t => ({ id: t.id, name: t.name, keywords: t.keywords, matchMode: t.matchMode, mediaId: t.mediaId, dmText: t.dmText, publicReplyText: t.publicReplyText, enrolOnReply: t.enrolOnReply, enabled: t.enabled, sent24h: count(sentByTrigger, r => r.triggerId, t.id) }))}
+      replies={commentReplies.map(r => ({ id: r.id, commenterUsername: r.commenterUsername, matchedKeyword: r.matchedKeyword, status: r.status, skipReason: r.skipReason, lastError: r.lastError, createdAt: r.createdAt, triggerName: r.trigger?.name ?? null }))} />
 
     <section className={card}>
       <div className="flex flex-wrap items-start justify-between gap-2">

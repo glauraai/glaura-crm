@@ -32,7 +32,11 @@ export async function recordClickAndResolve(token: string, opts: { count?: boole
   const fallback = calendarUrlOf(settings);
   if (!tokenSchema.safeParse(token).success) return fallback;
   const seq = await prisma.outreachSequence.findUnique({ where: { linkToken: token }, include: { conversation: { include: { salon: { include: { assignedTo: true } } } } } });
-  if (!seq) return fallback;
+  if (!seq) {
+    // Link sent in a comment-to-DM private reply before the commenter answered: no sequence yet.
+    if (opts.count !== false) { try { await prisma.commentReply.updateMany({ where: { linkToken: token }, data: { linkClicks: { increment: 1 } } }); } catch { /* the visitor is never blocked */ } }
+    return fallback;
+  }
   const startedBy = seq.startedById ? await prisma.user.findUnique({ where: { id: seq.startedById } }) : null;
   if (opts.count !== false) await prisma.outreachSequence.update({ where: { linkToken: token }, data: { linkClicks: { increment: 1 }, linkClickedAt: new Date() } });
   const url = resolveBookingUrl({ conversation: seq.conversation, startedBy }, settings);
