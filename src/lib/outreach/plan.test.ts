@@ -74,7 +74,9 @@ describe("step 1", () => {
     const t = p.nextRunAt.getTime();
     expect(t).toBeLessThan(inbound.getTime() + 24 * H);
     expect(t).toBeGreaterThan(inbound.getTime() + 20 * H);
-    expect(t).toBe(paris("2026-11-19T08:25:00Z").getTime()); // 09:25 Paris, 5 min safety margin
+    expect(t).toBe(paris("2026-11-19T08:23:00Z").getTime()); // 09:23 Paris: 5 min safety margin + 2 min lead
+    // At that slot (even one worker tick late) the reminder is sent, not skipped.
+    expect(planOutreach(sent({ lastInboundAt: inbound, now: new Date(t + 60000) })).kind).toBe("send_instagram");
   });
   it("target at night with no in-hours slot left before closing: uses the evening before, if still ahead", () => {
     const inbound = paris("2026-11-18T01:00:00Z"); // 02:00 Paris, target 22:00 Paris, closes 02:00 next day
@@ -198,5 +200,15 @@ describe("settings", () => {
     const settings = { ...S, sendHourStart: 14, sendHourEnd: 24 };
     const p = planOutreach(base({ step: 2, lastSentAt: start, phone: "+33612345678", settings, now: new Date(start.getTime() + 2 * D) }));
     expect(p).toEqual({ kind: "wait", nextRunAt: paris("2026-11-20T13:00:00Z") }); // 14:00 Paris
+  });
+});
+
+describe("comment-to-DM enrolment (starts at step 1)", () => {
+  it("never re-sends the step-0 invite: waits for the reminder slot, then sends the reminder with the phone ask", () => {
+    const first = planOutreach(base({ step: 1 }));
+    if (first.kind !== "wait") throw new Error(`expected wait, got ${first.kind}`);
+    const later = planOutreach(base({ step: 1, now: first.nextRunAt }));
+    expect(later).toMatchObject({ kind: "send_instagram", step: 1 });
+    expect(later.kind === "send_instagram" && later.text).toContain(S.step1Text.split("{")[0]);
   });
 });

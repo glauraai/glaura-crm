@@ -31,6 +31,8 @@ export type OutreachPlan =
 
 /** Safety margin before Instagram's 24h window closes (worker tick + send latency). */
 const WINDOW_MARGIN_MS = 5 * 60 * 1000;
+/** How far before the window margin a fallback reminder slot is placed (> one worker tick). */
+const SLOT_LEAD_MS = 2 * 60 * 1000;
 const at = (d: Date, ms: number) => new Date(d.getTime() + ms);
 const HOUR_MS = 3600000;
 const win = (i: PlanInput) => ({ start: i.settings.sendHourStart, end: i.settings.sendHourEnd });
@@ -56,7 +58,9 @@ function step1(i: PlanInput): OutreachPlan {
   const limit = at(i.lastInboundAt, 24 * 3600000 - WINDOW_MARGIN_MS);
   if (i.now >= limit) return skip;
   const base = new Date(Math.max(at(i.lastInboundAt, i.settings.step1DelayHours * HOUR_MS).getTime(), i.now.getTime()));
-  const t = inSendHours(base, win(i)) && base < limit ? base : latestSendSlot(limit, i.now, win(i));
+  // Aim a little before the limit: a slot exactly at it would be skipped by the check above
+  // when the worker (60s poll) picks it up.
+  const t = inSendHours(base, win(i)) && base < limit ? base : latestSendSlot(at(limit, -SLOT_LEAD_MS), i.now, win(i));
   if (!t) return skip;
   return t <= i.now ? { kind: "send_instagram", step: 1, text: text(i, 1) } : { kind: "wait", nextRunAt: t };
 }
