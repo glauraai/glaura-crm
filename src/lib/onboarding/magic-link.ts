@@ -19,6 +19,7 @@ import { getDb } from "@/lib/firebase-admin";
 import { prisma } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { renderTemplate } from "@/lib/emailTemplates";
+import { smsRelayBody, smsRelayHeaders, smsRelayUrl } from "@/lib/backend-relay";
 import { GLAURA_EMAIL_DOMAIN } from "./account-model";
 
 const INTERNAL_EMAIL_DOMAIN = `@${GLAURA_EMAIL_DOMAIN}`;
@@ -39,7 +40,7 @@ function config() {
     proPortalUrl: (process.env.GLAURA_PRO_PORTAL_URL?.trim() || "https://pro.glaura.ai").replace(/\/+$/, ""),
     supportEmail: process.env.GLAURA_SUPPORT_EMAIL?.trim() || "support@glaura.fr",
     siteUrl: process.env.GLAURA_SITE_URL?.trim() || "https://glaura.ai",
-    subject: process.env.GLAURA_MAGIC_EMAIL_SUBJECT?.trim() || "Votre espace Glaura est prêt 🎉",
+    subject: process.env.GLAURA_MAGIC_EMAIL_SUBJECT?.trim() || "Ton espace Glaura est prêt 🎉",
   };
 }
 
@@ -140,8 +141,8 @@ export function renderMagicLinkEmail(vars: { salonName?: string | null; magicLin
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;"><tr><td align="center">
     <table role="presentation" width="100%" style="max-width:520px;background:#fff;border-radius:18px;padding:36px 32px;">
       <tr><td><p style="font-size:15px;margin:0 0 8px;">${greeting}</p>
-      <h1 style="font-size:24px;font-weight:800;margin:0 0 12px;">Votre espace Glaura est prêt 🎉</h1>
-      <p style="font-size:15px;line-height:1.5;color:#4a4650;margin:0 0 28px;">Nous avons préparé votre salon. Cliquez ci-dessous pour accéder à votre espace — aucun mot de passe à retenir.</p>
+      <h1 style="font-size:24px;font-weight:800;margin:0 0 12px;">Ton espace Glaura est prêt 🎉</h1>
+      <p style="font-size:15px;line-height:1.5;color:#4a4650;margin:0 0 28px;">On a préparé ton salon. Clique ci-dessous pour accéder à ton espace et finaliser la mise en ligne avec Laura — aucun mot de passe à retenir.</p>
       <a href="${linkHtml}" style="display:inline-block;background:#E50050;color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:14px 28px;border-radius:12px;">Accéder à mon salon →</a>
       <p style="font-size:13px;color:#8a8590;margin:28px 0 0;">Ce lien est valable 7 jours et à usage unique. Besoin d'aide ? <a href="mailto:${escapeHtml(cfg.supportEmail)}" style="color:#E50050;">${escapeHtml(cfg.supportEmail)}</a></p>
       </td></tr></table>
@@ -149,9 +150,9 @@ export function renderMagicLinkEmail(vars: { salonName?: string | null; magicLin
   const text = [
     greetingText,
     "",
-    "Votre espace Glaura est prêt.",
+    "Ton espace Glaura est prêt.",
     "",
-    `Accédez à votre espace (aucun mot de passe) : ${vars.magicLink}`,
+    `Accède à ton espace (aucun mot de passe) : ${vars.magicLink}`,
     "",
     "Ce lien est valable 7 jours et à usage unique.",
     `Besoin d'aide ? ${cfg.supportEmail}`,
@@ -220,4 +221,93 @@ export async function maybeSendMagicLinkEmail(vars: {
   } catch (error) {
     return { sent: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export function renderReadySmsBody(magicLink: string): string {
+  return `Glaura : ton espace salon est prêt ! Connecte-toi pour finaliser ta mise en ligne avec Laura : ${magicLink}`;
+}
+
+export type ReadyNotificationsResult = {
+  emailSent: boolean;
+  smsSent: boolean;
+  emailError?: string;
+  smsError?: string;
+};
+
+/**
+ * Mints a single-use magic link and delivers it via BOTH email and smsmode SMS
+ * (when a phone number is present). Never throws — callers log warnings.
+ */
+export async function maybeSendReadyNotifications(vars: {
+  uid: string;
+  email: string;
+  phone?: string | null;
+  salonName?: string | null;
+  proPortalUrl?: string;
+}): Promise<ReadyNotificationsResult> {
+  const emailGate = shouldSendMagicLink(vars.email);
+  const phone = (vars.phone ?? "").trim();
+  if (!emailGate.send && !phone) {
+    return { emailSent: false, smsSent: false, emailError: emailGate.send ? undefined : emailGate.reason };
+  }
+
+  let magicLink: string;
+  try {
+    magicLink = await issueMagicSignInLink(
+      vars.uid,
+      vars.email.trim(),
+      vars.salonName ?? null,
+      vars.proPortalUrl,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { emailSent: false, smsSent: false, emailError: message, smsError: message };
+  }
+
+  let emailSent = false;
+  let emailError: string | undefined;
+  if (emailGate.send) {
+    try {
+      const { subject, html, text } = renderMagicLinkEmail({ salonName: vars.salonName, magicLink });
+      await sendEmail({ to: vars.email.trim(), subject, text, html });
+      emailSent = true;
+    } catch (error) {
+      emailError = error instanceof Error ? error.message : String(error);
+    }
+  } else {
+    emailError = emailGate.reason;
+  }
+
+  let smsSent = false;
+  let smsError: string | undefined;
+  if (phone) {
+    try {
+      const response = await fetch(smsRelayUrl(), {
+        method: "POST",
+        headers: smsRelayHeaders(),
+        body: smsRelayBody({
+          to: phone,
+          body: renderReadySmsBody(magicLink),
+          source: "crm_self_serve_ready",
+          idempotencyKey: `self_serve_ready:${vars.uid}`,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        smsError = `sms_relay_status_${response.status}`;
+      } else {
+        smsSent = true;
+      }
+    } catch (error) {
+      smsError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  return {
+    emailSent,
+    smsSent,
+    ...(emailError ? { emailError } : {}),
+    ...(smsError ? { smsError } : {}),
+  };
 }

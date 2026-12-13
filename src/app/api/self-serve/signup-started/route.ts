@@ -28,12 +28,12 @@ const BodySchema = z.object({
   targetUid: z.string().min(1),
   email: z.string().email(),
   salonName: z.string().min(1),
-  bookingUrl: z.string().url(),
+  bookingUrl: z.string().url().optional(),
   contactName: z.string().trim().optional(),
   phone: z.string().trim().optional(),
   instagramHandle: z.string().trim().max(500).optional().transform(normalizeInstagramHandle),
   planCode: proPlanCodeSchema.optional(),
-  onboardingFlow: z.literal("demo").optional(),
+  onboardingFlow: z.enum(["demo", "self_serve"]).optional(),
   ...attributionFieldShape,
 });
 
