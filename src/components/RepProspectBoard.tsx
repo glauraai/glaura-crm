@@ -4,7 +4,8 @@ import { getRecentlyViewedSalons, getSalons, type ViewerScope } from "@/lib/salo
 import { shouldShowRecentStrip } from "@/lib/recent-salons";
 import { moveOpportunityStage, moveSalonStage } from "@/lib/pipeline/actions";
 import { OPPORTUNITY_STAGES, STAGE_META_MAP, mapSalonStatusToStage } from "@/lib/pipeline/stages";
-import { REP_BOARD_COLUMNS, repBoardColumn } from "@/lib/pipeline/rep-board";
+import { REP_BOARD_COLUMNS, repBoardColumn, salonTier, sortByTier } from "@/lib/pipeline/rep-board";
+import { gtmPriorityBadgeStyle } from "@/lib/gtm/scoring";
 import { computeDealAgeDays } from "@/lib/pilotage/metrics";
 import { STATUS_LABEL, STATUS_STYLE } from "@/lib/labels";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -21,11 +22,12 @@ const BOARD_LIMIT = 300;
 export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp: Record<string, string | undefined> }) {
   const q = sp.q?.trim();
   const sort = sp.sort === "recent" ? "recent" : "rank";
-  const [salons, recent, openTours] = await Promise.all([
+  const [fetched, recent, openTours] = await Promise.all([
     getSalons({ q, sort }, viewer, BOARD_LIMIT),
     q ? Promise.resolve([]) : getRecentlyViewedSalons(viewer),
     getOpenTours(viewer.id),
   ]);
+  const salons = sort === "rank" ? sortByTier(fetched) : fetched;
   const opps = await prisma.opportunity.findMany({
     where: { salonId: { in: salons.map((s) => s.id) } },
     orderBy: { createdAt: "desc" },
@@ -73,7 +75,7 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
             className="w-72 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-100"
           />
         </form>
-        <Link href={href({ sort: "rank" })} className={`rounded-lg border px-3 py-2 font-medium ${sort !== "recent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}>Tri par rang GTM</Link>
+        <Link href={href({ sort: "rank" })} className={`rounded-lg border px-3 py-2 font-medium ${sort !== "recent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}>Tri par grade (S → D)</Link>
         <Link href={href({ sort: "recent" })} className={`rounded-lg border px-3 py-2 font-medium ${sort === "recent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700"}`}>Plus récents</Link>
       </div>
 
@@ -105,6 +107,7 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
                 {items.map(({ salon, opp, stage }) => {
                   const meta = STAGE_META_MAP[stage];
                   const area = areaLabel(salon.arrondissement, salon.address);
+                  const tier = salonTier(salon);
                   return (
                     <article key={salon.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs">
                       <div className="flex items-start justify-between gap-2">
@@ -115,8 +118,13 @@ export async function RepProspectBoard({ viewer, sp }: { viewer: ViewerScope; sp
                           <input type="checkbox" form={SELECTION_FORM} name="stop" value={`salon:${salon.id}`} aria-label={`Ajouter ${salon.name} à une tournée`} className="h-4 w-4" />
                         </label>
                       </div>
-                      <div className="mt-1">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", meta.badgeClass)}>{meta.label}</span>
+                        {tier && (
+                          <span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-semibold", gtmPriorityBadgeStyle(tier))} title="Grade TAM">
+                            {tier === "S_A_SOURCER" ? "S à sourcer" : tier === "A_SOURCER" ? "A à sourcer" : tier}{salon.gtmScore != null ? ` · ${salon.gtmScore}/100` : ""}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 text-xs text-slate-500">{opp?.title ?? "Abonnement Glaura"}</p>
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">

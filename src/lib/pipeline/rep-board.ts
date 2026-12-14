@@ -31,3 +31,22 @@ export function repBoardColumn(stage: OpportunityStage): RepBoardColumnKey {
       return "statut";
   }
 }
+
+const TIER_ORDER = ["S", "S_A_SOURCER", "A", "A_SOURCER", "B", "C", "D"];
+
+type TierSortable = { tamTier: string | null; gtmPriority: string | null; gtmScore: number | null };
+
+/** The TAM v5 tier, falling back to the GTM 1 bis priority when the salon has none. */
+export function salonTier(s: Pick<TierSortable, "tamTier" | "gtmPriority">): string | null {
+  const t = s.tamTier ?? s.gtmPriority;
+  return t && TIER_ORDER.includes(t) ? t : null;
+}
+
+/** S first down to D, ungraded last; GTM score breaks ties. Returns a new array. */
+export function sortByTier<T extends TierSortable>(salons: readonly T[]): T[] {
+  const rank = (s: T) => {
+    const t = salonTier(s);
+    return t ? TIER_ORDER.indexOf(t) : TIER_ORDER.length;
+  };
+  return [...salons].sort((a, b) => rank(a) - rank(b) || (b.gtmScore ?? -1) - (a.gtmScore ?? -1));
+}
