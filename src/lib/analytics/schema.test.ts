@@ -23,7 +23,7 @@ it("client: not configured, http error, invalid body, network error, ok", async 
   expect(await fetchTrackStats("2026-12-01", "2026-12-14", res({ nope: 1 }))).toEqual({ status: "unavailable", reason: "invalid_response" });
   expect(await fetchTrackStats("2026-12-01", "2026-12-14", (async () => { throw new Error("x"); }) as unknown as typeof fetch)).toEqual({ status: "unavailable", reason: "network" });
   let seen: { url: string; auth: string | null } | null = null;
-  const spy = (async (u: string, init: RequestInit) => { seen = { url: u, auth: new Headers(init.headers).get("authorization") }; return new Response(JSON.stringify(statsFixture)); }) as unknown as typeof fetch;
+  const spy = (async (u: string, init: RequestInit) => { seen = { url: u, auth: new Headers(init.headers).get("x-internal-token") }; return new Response(JSON.stringify(statsFixture)); }) as unknown as typeof fetch;
   expect((await fetchTrackStats("2026-12-01", "2026-12-14", spy)).status).toBe("ok");
-  expect(seen).toEqual({ url: "https://a.test/api/internal/track/stats?from=2026-12-01&to=2026-12-14", auth: "Bearer t" });
+  expect(seen).toEqual({ url: "https://a.test/api/internal/track/stats?from=2026-12-01&to=2026-12-14", auth: "t" });
 });

@@ -11,7 +11,7 @@ export async function fetchTrackStats(from: string, to: string, fetchImpl: typeo
   if (!base || !token) return { status: "unavailable", reason: "not_configured" };
   try {
     const url = `${base.replace(/\/+$/, "")}/api/internal/track/stats?from=${from}&to=${to}`;
-    const res = await fetchImpl(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const res = await fetchImpl(url, { headers: { "X-Internal-Token": token }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (!res.ok) return { status: "unavailable", reason: `http_${res.status}` };
     const stats = parseTrackStats(await res.json());
     return stats ? { status: "ok", stats } : { status: "unavailable", reason: "invalid_response" };
