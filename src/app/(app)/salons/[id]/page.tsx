@@ -370,13 +370,23 @@ export default async function SalonDetailPage({
           {(salon.gtmPriority || growth.growthPct != null) && (
             <div className={card}>
               <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">Scoring GTM 1 bis</h2>
-                {salon.gtmPriority && (
-                  <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", gtmPriorityBadgeStyle(salon.gtmPriority))}>
-                    Priorité {salon.gtmPriority}{salon.gtmScore != null ? ` · ${salon.gtmScore}/100` : ""}
+                <h2 className="text-sm font-semibold text-slate-900">{salon.tamTier ? "Grade TAM v5" : "Scoring GTM 1 bis"}</h2>
+                {(salon.tamTier ?? salon.gtmPriority) && (
+                  <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", gtmPriorityBadgeStyle(salon.tamTier ?? salon.gtmPriority))}>
+                    {salon.tamTier ? `Grade ${salon.tamTier}` : `Priorité ${salon.gtmPriority}${salon.gtmScore != null ? ` · ${salon.gtmScore}/100` : ""}`}
                   </span>
                 )}
               </div>
+              {salon.tamTier && (
+                <p className="text-xs text-slate-600">
+                  {[
+                    salon.prospect?.tamFitScore != null ? `Fit ${Math.round(salon.prospect.tamFitScore)}/100` : null,
+                    salon.prospect?.tamMrrEur != null ? `${salon.prospect.tamMrrEur} €/mois` : null,
+                    salon.prospect?.tamTargetOffer ?? null,
+                    salon.prospect?.tamRank != null ? `rang ${salon.prospect.tamRank}` : null,
+                  ].filter(Boolean).join(" · ") || "Grade issu du TAM v5"}
+                </p>
+              )}
               {salon.gtmAngle && <p className="text-xs font-medium text-violet-700">Angle conseillé : {salon.gtmAngle}</p>}
               {gtmBreakdown?.sharedIgHandle && <p className="mt-1 text-xs text-amber-700">Handle Instagram partagé par plusieurs salons (exclu du score audience).</p>}
               {gtmBreakdown?.igUnverified && <p className="mt-1 text-xs text-amber-700">Instagram non vérifié (non exclu).</p>}
@@ -404,6 +414,9 @@ export default async function SalonDetailPage({
                 <p className="mt-2 rounded-lg bg-violet-50 p-2 text-xs text-violet-900">
                   Croissance audience 3 mois : <strong>{growth.growthPct > 0 ? `+${growth.growthPct}%` : `${growth.growthPct}%`}</strong>
                 </p>
+              )}
+              {salon.tamTier && salon.gtmScore != null && (
+                <p className="mt-3 border-t border-slate-100 pt-2 text-xs font-semibold text-slate-700">Score GTM 1 bis (ancien) : {salon.gtmScore}/100</p>
               )}
               {gtmBreakdown?.criteria && gtmBreakdown.criteria.length > 0 && (
                 <ul className="mt-3 space-y-1 text-xs text-slate-600">
