@@ -153,7 +153,7 @@ export async function getSalon(id: string, viewer?: ViewerScope) {
       ...(canSeeArchived ? {} : { archivedAt: null }),
     },
     include: {
-      prospect: { select: { source: true, sourceUrl: true, treatwellUrl: true, planityUrl: true, dualPlatformCheckedAt: true, instagramFollowers: true } },
+      prospect: { select: { source: true, sourceUrl: true, treatwellUrl: true, planityUrl: true, dualPlatformCheckedAt: true, instagramFollowers: true, tamRank: true, tamFitScore: true, tamMrrEur: true, tamTargetOffer: true } },
       assignedTo: { select: { id: true, name: true, email: true } },
       activities: { orderBy: { createdAt: "desc" }, include: { user: { select: { name: true } } } },
       reminders: { orderBy: [{ archivedAt: { sort: "asc", nulls: "first" } }, { done: "asc" }, { dueAt: "asc" }] },
