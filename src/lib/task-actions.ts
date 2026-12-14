@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireMember, prospectScope } from "@/lib/access";
 import { isManagerOrAdmin } from "@/lib/roles";
-import { parisDeadline } from "@/lib/crm-format";
+import { parisDateInput, parisDeadline } from "@/lib/crm-format";
+import { convertProspectInTx } from "@/lib/prospection/convert";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -33,4 +34,39 @@ export async function finishSalesTask(fd: FormData) {
   const changed = await prisma.salesTask.updateMany({ where: { id: d.id, doneAt: null, ...(isManagerOrAdmin(user) ? {} : { assignedToId: user.id }) }, data: { doneAt: new Date(), outcome: d.outcome } });
   if (!changed.count) throw new Error("Tâche inaccessible ou déjà terminée.");
   revalidatePath("/taches"); revalidatePath("/dashboard"); revalidatePath("/prospection");
+}
+
+const ownTask = (user: { id: string; role?: string }, id: string) => ({ id, doneAt: null, ...(isManagerOrAdmin(user) ? {} : { assignedToId: user.id }) });
+
+// "Créer la fiche": turns the task's prospect into a salon (moving its tasks) and opens the new fiche.
+export async function createSalonFromTask(fd: FormData) {
+  const user = await requireMember();
+  const id = z.string().min(1).parse(fd.get("id"));
+  let target: string;
+  try {
+    const task = await prisma.salesTask.findFirst({ where: ownTask(user, id), select: { id: true, prospectId: true, salonId: true } });
+    if (!task) throw new Error("Tâche inaccessible ou déjà terminée.");
+    target = task.salonId ?? await prisma.$transaction(async tx => {
+      const prospect = await tx.prospect.findFirst({ where: { id: task.prospectId ?? "", ...prospectScope(user) }, include: { tournee: true } });
+      if (!prospect) throw new Error("Prospect inaccessible.");
+      if (prospect.salonId) return prospect.salonId;
+      if (!["NOUVEAU", "EN_TOURNEE"].includes(prospect.status)) throw new Error("Ce prospect est déjà traité.");
+      const salonId = await convertProspectInTx(tx, prospect, user.id);
+      if (!salonId) throw new Error("Ce prospect vient d’être modifié. Actualisez la page.");
+      return salonId;
+    });
+  } catch (e) {
+    redirect(`/taches?error=${encodeURIComponent(e instanceof Error ? e.message : "Impossible de créer la fiche.")}`);
+  }
+  revalidatePath("/taches"); revalidatePath("/salons"); revalidatePath("/prospection"); revalidatePath("/dashboard");
+  redirect(`/salons/${target}`);
+}
+
+export async function postponeSalesTask(fd: FormData) {
+  const user = await requireMember();
+  const id = z.string().min(1).parse(fd.get("id"));
+  const tomorrow = parisDeadline(parisDateInput(new Date(Date.now() + 86400000)));
+  const changed = await prisma.salesTask.updateMany({ where: ownTask(user, id), data: { dueAt: tomorrow } });
+  if (!changed.count) throw new Error("Tâche inaccessible ou déjà terminée.");
+  revalidatePath("/taches"); revalidatePath("/dashboard");
 }
