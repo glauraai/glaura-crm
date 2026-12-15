@@ -9,6 +9,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
     ["/dashboard", "Aujourd’hui", "◷"],
     ...(manager ? [["/ma-liste", "Ma liste", "★"]] : []),
     ...(manager ? [["/pilotage", "Pilotage", "◫"]] : []),
+    ...(manager ? [["/analytics", "Analytics", "▤"]] : []),
     ["/taches", manager ? "Suivi des actions" : "Mes tâches", "✓"],
     ["/suggestions", "Suggestions IA", "✦"],
     ["/prospection", "Prospection", "⌕"],
