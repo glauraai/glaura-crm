@@ -14,7 +14,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
       <header>
-        <p className="text-sm font-medium text-rose-600">Admin plateforme</p>
+        <p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p>
         <h1 className="mt-1 text-3xl font-semibold text-slate-950">Rapports</h1>
       </header>
       <ReportTabs active={params.tab} />

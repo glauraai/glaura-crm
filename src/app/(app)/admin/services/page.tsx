@@ -21,7 +21,7 @@ export default async function ServicesCategoriesPage() {
   }
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
       <ServicesTabs current="/admin/services" />
       {!categories ? (
         <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">Impossible de charger les catégories (Firestore indisponible).</p>

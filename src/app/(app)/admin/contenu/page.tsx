@@ -23,7 +23,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
   const view = first(sp.vue) === "demandes" ? "demandes" : "videos";
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Contenu</h1></header>
+      <header><p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Contenu</h1></header>
       <nav aria-label="Vue" className="flex gap-4 text-sm">
         {([["videos", "Vidéos"], ["demandes", "Demandes salons"]] as const).map(([v, label]) => (
           <Link key={v} href={v === "videos" ? "/admin/contenu" : "/admin/contenu?vue=demandes"} aria-current={view === v ? "page" : undefined} className={view === v ? "font-semibold text-rose-700" : "text-slate-500"}>{label}</Link>

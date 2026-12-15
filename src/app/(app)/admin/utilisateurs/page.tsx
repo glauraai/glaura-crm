@@ -31,7 +31,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3"><div>
-        <p className="text-sm font-medium text-rose-600">Admin plateforme</p>
+        <p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p>
         <h1 className="mt-1 text-3xl font-semibold text-slate-950">Utilisateurs</h1>
         <p className="mt-1 text-sm text-slate-500">Clients de l’app et du site Glaura{list?.total != null ? ` · ${list.total.toLocaleString("fr-FR")} comptes` : ""}.</p>
       </div><RefreshBar scope="utilisateurs" fetchedAt={list?.fetchedAt} /></header>

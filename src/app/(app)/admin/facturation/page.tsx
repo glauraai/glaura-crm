@@ -28,7 +28,7 @@ export default async function BillingPage() {
   ]);
   return (
     <div className="mx-auto max-w-6xl space-y-10 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Facturation</h1></div><RefreshBar scope="facturation" fetchedAt={commission.data && subs.data ? Math.min(commission.data.fetchedAt, subs.data.fetchedAt) : (commission.data ?? subs.data)?.fetchedAt} /></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Facturation</h1></div><RefreshBar scope="facturation" fetchedAt={commission.data && subs.data ? Math.min(commission.data.fetchedAt, subs.data.fetchedAt) : (commission.data ?? subs.data)?.fetchedAt} /></header>
 
       <section aria-labelledby="commission" className="space-y-4">
         <div><h2 id="commission" className="text-xl font-semibold text-slate-950">Taux de commission</h2><p className="text-sm text-slate-500">Utilisés pour calculer la commission des nouvelles réservations (par formule et origine).</p></div>
