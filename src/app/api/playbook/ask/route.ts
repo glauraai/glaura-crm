@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { checkUserAiBudget, runCachedHaikuText } from "@/lib/agents/llm";
 import { computeObjectionStats, KNOWN_OBJECTIONS, MENTOR_RUBRIC_STEPS } from "@/lib/agents/mentor";
 import { SALES_ANGLES } from "@/lib/gtm/scoring";
+import { productPlaybookPromptContext } from "@/lib/product-playbook/prompt";
 import { GLAURA_PLANS, LAURA_OPTIONS, SYNC_OPTION_CENTS, formatEurCents } from "@/lib/pricing/catalog";
 
 const askSchema = z.object({
@@ -30,6 +31,9 @@ ${GLAURA_PLANS.map((p) => `- ${p.name} : ${formatEurCents(p.monthlyHtCents)}/moi
 - Synchronisation Planity / Treatwell : ${formatEurCents(SYNC_OPTION_CENTS)}/mois
 - Annuel : ×10 en 1 fois (2 mois offerts), ×11 en 3 fois (1 mois offert).
 - Commission Glaura : 0 % sur la clientèle du salon, 10 % une seule fois sur une nouvelle cliente apportée par l'app Glaura.
+
+5) Référentiel produit (ne présente jamais comme disponible une fonctionnalité marquée NE PAS VENDRE ou bêta) :
+${productPlaybookPromptContext()}
 
 Format de réponse :
 - Une réponse verbatim prête à dire au gérant (2-3 phrases max)
