@@ -1,6 +1,8 @@
 import { requireAdmin } from "@/lib/access";
 import { groupSubcategories, normalizeQuery } from "@/lib/admin/services/search";
-import { listCategories, listSubcategories, getSubcategory, planDeletion, searchServices } from "@/lib/admin/services/store";
+import { RefreshBar } from "@/components/admin/RefreshBar";
+import { loadCategories, loadSubcategories } from "@/lib/admin/services/cached";
+import { getSubcategory, planDeletion, searchServices } from "@/lib/admin/services/store";
 import { DeletePanel, PendingRequests, SubcategoryTree } from "@/components/admin/services/SubcategoryTree";
 import { ServicesTabs } from "@/components/admin/services/ServicesTabs";
 import { inputClass } from "@/components/admin/services/fields";
@@ -11,13 +13,13 @@ const BASE = "/admin/services/sous-categories";
 
 async function load(q: string, deleteId: string | undefined) {
   try {
-    const [categories, subs] = await Promise.all([listCategories(), listSubcategories()]);
+    const [{ data: categories, fetchedAt: catAt }, { data: subs, fetchedAt: subAt }] = await Promise.all([loadCategories(), loadSubcategories()]);
     const requests = subs.filter((s) => s.status === "requested").sort((a, b) => b.createdAtMs - a.createdAtMs);
     const groups = groupSubcategories(categories, subs, q);
     const services = q ? await searchServices(q, categories, subs) : [];
     const target = deleteId ? await getSubcategory(deleteId) : null;
     const plan = target ? await planDeletion(target.id) : null;
-    return { categories, subs, requests, groups, services, target, plan };
+    return { fetchedAt: Math.min(catAt, subAt), categories, subs, requests, groups, services, target, plan };
   } catch (err) {
     console.error("[admin-services] chargement des sous-catégories impossible", err);
     return null;
@@ -30,13 +32,13 @@ export default async function SubcategoriesPage({ searchParams }: { searchParams
   const q = normalizeQuery(sp.q);
   const data = await load(q, sp.supprimer);
   if (!data) return <div className="mx-auto max-w-6xl p-4 md:p-8"><p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">Impossible de charger les sous-catégories (Firestore indisponible).</p></div>;
-  const { categories, subs, requests, groups, services, target, plan } = data;
+  const { fetchedAt, categories, subs, requests, groups, services, target, plan } = data;
   const catName = new Map(categories.map((c) => [c.id, c.name]));
   const subName = new Map(subs.map((s) => [s.id, s.name]));
   const hrefQ = q ? `?q=${encodeURIComponent(q)}` : "";
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
       <ServicesTabs current={BASE} />
       <form action={BASE} className="flex gap-2">
         <input name="q" defaultValue={q} aria-label="Rechercher" placeholder="Catégorie, sous-catégorie ou service…" maxLength={100} className={cn(inputClass, "w-80")} />

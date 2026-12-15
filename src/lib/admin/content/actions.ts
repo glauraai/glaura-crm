@@ -6,6 +6,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireAdmin } from "@/lib/access";
 import { getDb } from "@/lib/firebase-admin";
 import { logAdminAction } from "../audit";
+import { invalidateAdmin, TAGS } from "../cache";
 import type { ActionState } from "../providers/action-state";
 import { boostSchema, deleteVideoSchema, suspendSchema } from "./schemas";
 import type { VideoCollection } from "./videos-logic";
@@ -40,6 +41,7 @@ async function execute<S extends z.ZodType<Target>>(fd: FormData, schema: S, spe
   }
   await logAdminAction({ ...actor, targetId, payload: done.ok ? done.payload : undefined, ok: done.ok, error: done.ok ? null : done.error });
   if (!done.ok) return { ok: false, message: done.error };
+  invalidateAdmin([TAGS.videos]);
   revalidatePath("/admin/contenu");
   return { ok: true, message: done.message };
 }

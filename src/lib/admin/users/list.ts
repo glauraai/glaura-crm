@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldPath, Timestamp, type DocumentData, type Query, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { getDb } from "@/lib/firebase-admin";
+import { cached, TAGS, TTL } from "../cache";
 import {
   PAGE_SIZE, encodeCursor, isListableCustomer, parseListParams, sortByCreatedDesc, toUserRow, type Cursor, type UserRow,
 } from "./list-logic";
@@ -67,8 +68,7 @@ async function phonePage(candidates: string[]): Promise<Page> {
   return { rows: sortByCreatedDesc([...byId.values()]), nextCursor: null };
 }
 
-export async function loadUserList(sp: { q?: string; cursor?: string }) {
-  const { q, cursor } = parseListParams(sp);
+async function fetchUserList(q: string, cursor: Cursor | null) {
   const search = parseSearch(q);
   const page =
     search.kind === "name" ? await idOrderedPage(customers().where("searchParameter", "array-contains", search.value), cursor?.by === "id" ? cursor.id : null)
@@ -77,4 +77,11 @@ export async function loadUserList(sp: { q?: string; cursor?: string }) {
     : await defaultPage(cursor);
   const total = await customers().count().get().then((s) => s.data().count).catch((err) => { console.error("[admin-utilisateurs] comptage impossible", err); return null; });
   return { q, searchKind: search.kind, total, ...page };
+}
+
+/** One page (or search) of customers, cached 1 h per query + cursor. */
+export async function loadUserList(sp: { q?: string; cursor?: string }) {
+  const { q, cursor } = parseListParams(sp);
+  const { data, fetchedAt } = await cached(() => fetchUserList(q, cursor), ["users-list", q, JSON.stringify(cursor)], { ttl: TTL.users, tags: [TAGS.users] });
+  return { ...data, fetchedAt };
 }

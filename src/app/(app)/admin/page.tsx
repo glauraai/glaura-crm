@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/access";
 import { loadProviderKpis, loadUserCounts, METRICS_WINDOW_DAYS, type Loaded } from "@/lib/admin/dashboard";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { formatCount, formatDelta, formatEur } from "@/lib/admin/dashboard-format";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ function Card({ label, value, hint, error }: { label: string; value: string; hin
   );
 }
 
+const oldest = (...rs: Loaded<unknown>[]) => { const t = rs.flatMap((r) => (r.ok && "fetchedAt" in r && typeof r.fetchedAt === "number" ? [r.fetchedAt] : [])); return t.length ? Math.min(...t) : null; };
 const errorOf = <T,>(r: Loaded<T>) => (r.ok ? undefined : r.error);
 
 export default async function AdminDashboardPage() {
@@ -25,7 +27,7 @@ export default async function AdminDashboardPage() {
   const vs = (cur?: number, prev?: number | null) => { const d = formatDelta(cur, prev); return d ? `${d} vs période précédente` : period; };
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Tableau de bord</h1></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Tableau de bord</h1></div><RefreshBar scope="dashboard" fetchedAt={oldest(counts, kpis)} /></header>
       <section aria-label="Comptes" className="grid gap-4 sm:grid-cols-3">
         <Card label="Clients" value={formatCount(c?.customers)} error={errorOf(counts)} />
         <Card label="Prestataires" value={formatCount(c?.providers)} error={errorOf(counts)} />

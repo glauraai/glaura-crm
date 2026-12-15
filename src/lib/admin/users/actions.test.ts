@@ -8,11 +8,12 @@ const m = vi.hoisted(() => ({
 
 vi.mock("@/lib/access", () => ({ requireAdmin: () => m.requireAdmin() }));
 vi.mock("../audit", () => ({ logAdminAction: (e: unknown) => m.logAdminAction(e) }));
-vi.mock("next/cache", () => ({ revalidatePath: (p: string) => m.revalidatePath(p) }));
+vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => m.revalidatePath(p), updateTag: (await import("@/test/next-cache-mock")).nextCacheMock.module.updateTag }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => m.redirect(to) }));
 vi.mock("./gateway-calls", () => ({ grantCredits: m.grantCredits, refundBooking: m.refundBooking }));
 vi.mock("./accounts", () => ({ softDeleteCustomer: m.softDeleteCustomer, getCustomerBooking: m.getCustomerBooking }));
 
+import { nextCacheMock } from "@/test/next-cache-mock";
 import { deleteCustomerAction, grantCreditsAction, refundBookingAction } from "./actions";
 
 const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -21,6 +22,7 @@ const GRANT = { userId: "u1", amountEuros: "10", reason: "Geste commercial", ide
 const BOOKING = { user_id: "u1", status: 4, paymentIntentId: "pi_1", captureStatus: "captured", paymentAmountCents: 4500 };
 
 beforeEach(() => {
+  nextCacheMock.reset();
   for (const f of Object.values(m)) f.mockReset();
   m.requireAdmin.mockResolvedValue({ id: "admin1", email: "admin@glaura.ai" });
   m.redirect.mockImplementation((to: string) => { throw new Error(`REDIRECT:${to}`); });
@@ -42,6 +44,7 @@ describe("grantCreditsAction", () => {
     const r = await grantCreditsAction(null, fd(GRANT));
     expect(m.grantCredits).toHaveBeenCalledWith({ userId: "u1", amountEuros: 10, reason: "Geste commercial", idempotencyKey: "u1_abcdefgh" });
     expect(r).toMatchObject({ ok: true }); expect(r?.message).toContain("25,00");
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:users", "admin:counts"]);
     expect(audit()).toMatchObject({ action: "customer.grant_credits", targetType: "customer", targetId: "u1", actorId: "admin1", actorEmail: "admin@glaura.ai", ok: true });
   });
   it("rejects above the 100 EUR cap server-side and audits the failure", async () => {
@@ -74,6 +77,7 @@ describe("refundBookingAction", () => {
     const r = await refundBookingAction(null, fd(body));
     expect(m.refundBooking).toHaveBeenCalledWith({ bookingId: "b1" });
     expect(r?.message).toContain("45,00");
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:users", "admin:counts", "admin:bookings"]);
     expect(audit()).toMatchObject({ action: "customer.refund_booking", ok: true, payload: { bookingId: "b1" } });
   });
   it("tells the operator when no email was sent", async () => {

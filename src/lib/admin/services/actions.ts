@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { requireAdmin } from "@/lib/access";
 import type { ActionState } from "../providers/action-state";
 import { logAdminAction } from "../audit";
+import { invalidateAdmin, TAGS } from "../cache";
 import { computeMove } from "./reorder";
 import { checkImage } from "./paths";
 import {
@@ -45,6 +46,7 @@ async function execute<S extends z.ZodType>(fd: FormData, schema: S, spec: Spec<
   }
   await logAdminAction({ ...actor, targetId: spec.targetId(data), payload: { ...spec.payload(data), ...(done.ok ? done.audit : {}) }, ok: done.ok, error: done.ok ? null : done.error });
   if (!done.ok) return { ok: false, message: done.error };
+  invalidateAdmin([TAGS.services]);
   for (const p of PATHS) revalidatePath(p);
   return { ok: true, message: done.message };
 }

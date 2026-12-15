@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { requireAdmin } from "@/lib/access";
 import { loadUserList } from "@/lib/admin/users/list";
 import { formatEuros } from "@/lib/admin/users/bookings";
@@ -29,11 +30,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const nextHref = list?.nextCursor ? `/admin/utilisateurs?${new URLSearchParams({ ...(list.q ? { q: list.q } : {}), cursor: list.nextCursor })}` : null;
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div>
         <p className="text-sm font-medium text-rose-600">Admin plateforme</p>
         <h1 className="mt-1 text-3xl font-semibold text-slate-950">Utilisateurs</h1>
         <p className="mt-1 text-sm text-slate-500">Clients de l’app et du site Glaura{list?.total != null ? ` · ${list.total.toLocaleString("fr-FR")} comptes` : ""}.</p>
-      </header>
+      </div><RefreshBar scope="utilisateurs" fetchedAt={list?.fetchedAt} /></header>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">{error}</p>}
       {list && (
         <>

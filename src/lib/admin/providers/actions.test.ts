@@ -17,13 +17,14 @@ const { requireAdmin, logAdminAction, revalidatePath, redirect, accounts, calls,
 
 vi.mock("@/lib/access", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("../audit", () => ({ logAdminAction: (e: unknown) => logAdminAction(e) }));
-vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
+vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => revalidatePath(p), updateTag: (await import("@/test/next-cache-mock")).nextCacheMock.module.updateTag }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
 vi.mock("./accounts", () => accounts);
 vi.mock("./gateway-calls", () => calls);
 vi.mock("./detail", () => ({ getProviderProfile: (u: string) => getProviderProfile(u) }));
 vi.mock("@/lib/pricing/offer-link", () => ({ requestStripeOfferLink: (i: unknown) => requestStripeOfferLink(i) }));
 
+import { nextCacheMock } from "@/test/next-cache-mock";
 import * as actions from "./actions";
 
 const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -31,6 +32,7 @@ const auditEntry = () => logAdminAction.mock.calls.at(-1)![0] as Record<string, 
 const PASSWORD = "S3cret-Passw0rd!";
 
 beforeEach(() => {
+  nextCacheMock.reset();
   for (const m of [requireAdmin, logAdminAction, revalidatePath, redirect, getProviderProfile, requestStripeOfferLink, ...Object.values(accounts), ...Object.values(calls)]) m.mockReset();
   requireAdmin.mockResolvedValue({ id: "admin1", email: "admin@glaura.ai" });
   getProviderProfile.mockResolvedValue({ companyName: "Chez Léa", stripeSubscriptionIsLive: true });
@@ -64,6 +66,7 @@ describe("pipeline", () => {
     expect(accounts.updateProviderProfile).toHaveBeenCalledWith("u1", { name: "Léa", companyName: "Chez Léa", phone: "", countryCode: "+33", address: "" });
     expect(auditEntry()).toMatchObject({ actorId: "admin1", actorEmail: "admin@glaura.ai", action: "provider.edit_profile", targetType: "provider", targetId: "u1", ok: true });
     expect(revalidatePath).toHaveBeenCalledWith("/admin/prestataires/u1");
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:providers", "admin:counts", "admin:subscriptions"]);
     expect(revalidatePath).toHaveBeenCalledWith("/admin/prestataires");
   });
 
@@ -178,5 +181,13 @@ describe("billing", () => {
     accounts.setBillingExempt.mockResolvedValue({ ok: true, data: undefined });
     await actions.setBillingExemptAction(null, fd({ providerId: "u1", value: "true" }));
     expect(accounts.setBillingExempt).toHaveBeenCalledWith("u1", true);
+  });
+});
+
+describe("cache invalidation", () => {
+  it("does not touch the cache when the action fails", async () => {
+    accounts.updateProviderProfile.mockResolvedValue({ ok: false, error: "nope" });
+    await actions.editProviderProfile(null, fd({ providerId: "u1", name: "Léa", companyName: "Chez Léa" }));
+    expect(nextCacheMock.updateTag).not.toHaveBeenCalled();
   });
 });
