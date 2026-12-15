@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PRODUCT_MODULES } from "./content";
-import { formatSearchFallback, queryTokens, searchProductPlaybook } from "./search";
+import { queryTokens } from "@/lib/playbook-search/core";
+import { formatSearchFallback, searchProductPlaybook } from "./search";
 
 describe("queryTokens", () => {
   it("drops accents, stopwords and maps synonyms", () => {
@@ -17,7 +18,7 @@ describe("searchProductPlaybook", () => {
   it("finds Shopify first for a Shopify question", () => {
     const hits = searchProductPlaybook("Shopify c'est dispo ?", PRODUCT_MODULES);
     expect(hits[0]?.title).toBe("Connexion Shopify");
-    expect(hits[0]?.moduleId).toBe("boutique");
+    expect(hits[0]?.href).toBe("#boutique");
   });
 
   it("finds the salon WhatsApp feature from an abbreviation", () => {
@@ -27,7 +28,7 @@ describe("searchProductPlaybook", () => {
 
   it("surfaces the NF525 product question for the till", () => {
     const hits = searchProductPlaybook("caisse NF525", PRODUCT_MODULES);
-    expect(hits.some((h) => h.kind === "question" && h.title.includes("NF525"))).toBe(true);
+    expect(hits.some((h) => h.kind === "Question produit" && h.title.includes("NF525"))).toBe(true);
   });
 
   it("respects the limit and returns nothing for gibberish", () => {
