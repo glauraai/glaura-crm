@@ -27,7 +27,7 @@ export default async function AdminDashboardPage() {
   const vs = (cur?: number, prev?: number | null) => { const d = formatDelta(cur, prev); return d ? `${d} vs période précédente` : period; };
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Tableau de bord</h1></div><RefreshBar scope="dashboard" fetchedAt={oldest(counts, kpis)} /></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Tableau de bord</h1></div><RefreshBar scope="dashboard" fetchedAt={oldest(counts, kpis)} /></header>
       <section aria-label="Comptes" className="grid gap-4 sm:grid-cols-3">
         <Card label="Clients" value={formatCount(c?.customers)} error={errorOf(counts)} />
         <Card label="Prestataires" value={formatCount(c?.providers)} error={errorOf(counts)} />

@@ -38,7 +38,7 @@ export default async function SubcategoriesPage({ searchParams }: { searchParams
   const hrefQ = q ? `?q=${encodeURIComponent(q)}` : "";
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Revenus &amp; plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
       <ServicesTabs current={BASE} />
       <form action={BASE} className="flex gap-2">
         <input name="q" defaultValue={q} aria-label="Rechercher" placeholder="Catégorie, sous-catégorie ou service…" maxLength={100} className={cn(inputClass, "w-80")} />
