@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { z } from "zod";
 import { requireAdmin } from "@/lib/access";
 import { logAdminAction } from "../audit";
+import { invalidateAdmin, TAGS, type AdminTag } from "../cache";
 import type { ActionState } from "../providers/action-state";
 import { bookingBelongsTo, checkRefund, formatEuros } from "./bookings";
 import { getCustomerBooking, softDeleteCustomer } from "./accounts";
@@ -16,6 +17,8 @@ type Spec<T> = {
   action: string;
   /** Audit payload, built explicitly from non-sensitive fields. */
   payload: (d: T) => Record<string, unknown>;
+  /** Extra cache tags to clear on success, on top of the users list and dashboard counts. */
+  invalidates?: readonly AdminTag[];
   run: (d: T) => Promise<Done>;
 };
 
@@ -43,6 +46,7 @@ async function execute<S extends z.ZodType<{ userId: string }>>(fd: FormData, sc
   }
   await logAdminAction({ ...actor, targetId: data.userId, payload: spec.payload(data), ok: done.ok, error: done.ok ? null : done.error });
   if (!done.ok) return { ok: false, message: done.error };
+  invalidateAdmin([TAGS.users, TAGS.counts, ...(spec.invalidates ?? [])]);
   revalidatePath("/admin/utilisateurs");
   revalidatePath(detailPath(data.userId));
   revalidatePath("/admin");
@@ -66,6 +70,8 @@ export async function grantCreditsAction(_prev: ActionState, fd: FormData) {
 export async function refundBookingAction(_prev: ActionState, fd: FormData) {
   return execute(fd, refundBookingSchema, {
     action: "customer.refund_booking",
+    // A refund changes a booking whose day may be any past day: clear every cached bookings day.
+    invalidates: [TAGS.bookings],
     payload: ({ bookingId }) => ({ bookingId }),
     run: async ({ userId, bookingId }) => {
       const booking = await getCustomerBooking(bookingId);

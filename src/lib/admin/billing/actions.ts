@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { requireAdmin } from "@/lib/access";
 import { getDb } from "@/lib/firebase-admin";
 import { logAdminAction } from "../audit";
+import { invalidateAdmin, TAGS } from "../cache";
 import type { ActionState } from "../providers/action-state";
 import { loadCommissionConfig } from "./data";
 import { buildCommissionDoc, COMMISSION_COLLECTION, commissionFormSchema, diffRates, RATE_KEYS, readCommissionRates, type CommissionRates } from "./commission";
@@ -35,6 +36,7 @@ export async function saveCommissionRates(_prev: ActionState, fd: FormData): Pro
     return { ok: false, message: error };
   }
   await logAdminAction({ ...actor, targetId, payload, ok: true });
+  invalidateAdmin([TAGS.commission]);
   revalidatePath("/admin/facturation");
   return { ok: true, message: "Taux de commission enregistrés (appliqués aux nouvelles réservations, cache du calcul : environ 1 minute)." };
 }

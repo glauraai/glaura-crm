@@ -1,6 +1,7 @@
 import "server-only";
 import { getDb } from "@/lib/firebase-admin";
 import { prisma } from "@/lib/db";
+import { cached, TAGS, TTL } from "../cache";
 import { filterProviders, paginate, parseListParams, sortByCreatedDesc, summarize, toProviderRow, type ProviderRow } from "./list-logic";
 
 const LIST_FIELDS = [
@@ -26,11 +27,12 @@ export async function loadAllProviders(): Promise<ProviderRow[]> {
 
 export async function loadProviderList(sp: { statut?: string; q?: string; page?: string }) {
   const params = parseListParams(sp);
-  const all = await loadAllProviders();
+  // The snapshot (the Firestore read) is cached for 6 h; filtering, paging and the CRM link lookup stay live.
+  const { data: all, fetchedAt } = await cached(loadAllProviders, ["providers-snapshot"], { ttl: TTL.providers, tags: [TAGS.providers] });
   const page = paginate(filterProviders(all, params), params.page);
   const salons = page.items.length
     ? await prisma.salon.findMany({ where: { providerId: { in: page.items.map((r) => r.uid) } }, select: { id: true, providerId: true } })
     : [];
   const salonByProvider = new Map(salons.map((s) => [s.providerId, s.id]));
-  return { params, kpis: summarize(all), page, salonByProvider };
+  return { params, kpis: summarize(all), page, salonByProvider, fetchedAt };
 }

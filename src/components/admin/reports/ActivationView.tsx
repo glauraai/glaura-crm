@@ -6,6 +6,7 @@ import type { ActivationReport } from "@/lib/admin/reports/remote-schemas";
 import type { ReportParams } from "@/lib/admin/reports/search-params";
 import { formatCount } from "@/lib/admin/dashboard-format";
 import { BarChart } from "./charts";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { RangeForm } from "./RangeForm";
 import { BarList, buttonClass, Chip, ErrorNote, InfoNote, inputClass, KpiCard, KpiGrid, Panel, Section } from "./ui";
 
@@ -101,6 +102,7 @@ export async function ActivationView({ params }: { params: ReportParams }) {
   const keep = { tab: "activation", plateforme: params.plateforme === "all" ? undefined : params.plateforme, version: params.version };
   return (
     <div className="space-y-6">
+      <div className="flex justify-end"><RefreshBar scope="rapports-activation" fetchedAt={report?.ok ? report.fetchedAt : null} /></div>
       <Panel className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {PRESETS.map(([id, text]) => <Chip key={id} href={reportHref({ ...keep, preset: id === "7" ? undefined : id, ...(id === "custom" ? { du: params.du, au: params.au } : {}) })} active={params.preset === id}>{text}</Chip>)}

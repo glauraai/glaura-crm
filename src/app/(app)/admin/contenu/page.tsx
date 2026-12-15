@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { requireAdmin } from "@/lib/access";
 import { VideoActions } from "@/components/admin/content/VideoActions";
 import { loadQueries, loadVideoPage, loadVideoStats } from "@/lib/admin/content/videos";
@@ -43,6 +44,7 @@ async function Videos({ sp }: { sp: SP }) {
   const kpis = stats ? ([["Total", stats.total], ["Actives", stats.active], ["Suspendues", stats.suspended], ["Supprimées", stats.deleted], ["Glowee", stats.glowee], ["Glower", stats.glower]] as const) : [];
   return (
     <>
+      <div className="flex justify-end"><RefreshBar scope="contenu" fetchedAt={list.fetchedAt} /></div>
       {stats ? (
         <section aria-label="Indicateurs" className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {kpis.map(([label, n]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-sm text-slate-500">{label}</p><p className="mt-1 text-2xl font-semibold text-slate-950">{n.toLocaleString("fr-FR")}</p></div>)}
@@ -91,6 +93,7 @@ async function Queries({ page }: { page: number }) {
   if (!list) return <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">Impossible de charger les demandes.</p>;
   return (
     <>
+      <div className="flex justify-end"><RefreshBar scope="contenu" fetchedAt={list.fetchedAt} /></div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-slate-500"><tr>{["Nom", "Email", "WhatsApp", "Plateforme", "Type", "Date"].map((t) => <th key={t} className="p-4 font-medium">{t}</th>)}</tr></thead>

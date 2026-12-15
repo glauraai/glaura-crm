@@ -8,6 +8,7 @@ import { dayFr, decimal1, eur2, timeFr } from "@/lib/admin/reports/format";
 import { reportHref } from "@/lib/admin/reports/href";
 import type { ReportParams } from "@/lib/admin/reports/search-params";
 import { formatCount } from "@/lib/admin/dashboard-format";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { RangeForm } from "./RangeForm";
 import { SalonsChartCard } from "./SalonsChart";
 import { BarList, Chip, ErrorNote, InfoNote, KpiCard, KpiGrid, Panel, Section } from "./ui";
@@ -110,6 +111,7 @@ export async function BookingsView({ params }: { params: ReportParams }) {
   const subtitle = resolved.ok ? (resolved.range.from === resolved.range.to ? dayFr(resolved.range.from) : `${dayFr(resolved.range.from)} → ${dayFr(resolved.range.to)}`) : null;
   return (
     <div className="space-y-6">
+      <div className="flex justify-end"><RefreshBar scope="rapports-reservations" fetchedAt={bookings?.ok ? bookings.fetchedAt : null} /></div>
       <Panel className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {PERIODS.map(([id, label]) => <Chip key={id} href={reportHref({ periode: id === "yesterday" ? undefined : id, ...(id === "range" ? { du: params.du, au: params.au } : {}) })} active={params.periode === id}>{label}</Chip>)}
