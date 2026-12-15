@@ -6,10 +6,13 @@ import { checkUserAiBudget, runCachedHaikuText } from "@/lib/agents/llm";
 import { computeObjectionStats, KNOWN_OBJECTIONS, MENTOR_RUBRIC_STEPS } from "@/lib/agents/mentor";
 import { SALES_ANGLES } from "@/lib/gtm/scoring";
 import { productPlaybookPromptContext } from "@/lib/product-playbook/prompt";
+import { PRODUCT_MODULES } from "@/lib/product-playbook/content";
+import { formatSearchFallback, searchProductPlaybook } from "@/lib/product-playbook/search";
 import { GLAURA_PLANS, LAURA_OPTIONS, SYNC_OPTION_CENTS, formatEurCents } from "@/lib/pricing/catalog";
 
 const askSchema = z.object({
   question: z.string().trim().min(4).max(600),
+  scope: z.enum(["commercial", "produit"]).default("commercial"),
 });
 
 const PLAYBOOK_SYSTEM_PROMPT = `Tu es MENTOR, l'assistant Playbook commercial intégré au CRM Glaura.
@@ -40,6 +43,22 @@ Format de réponse :
 - Le point d'attention / pivot playbook
 - Si une stat CRM terrain est pertinente, cite-la.`;
 
+const PRODUCT_SYSTEM_PROMPT = `Tu es MENTOR, l'assistant Playbook produit du CRM Glaura.
+Un commercial te pose une question sur le produit Glaura. Réponds en français, en le tutoyant, de façon courte et factuelle.
+Base-toi UNIQUEMENT sur le référentiel produit ci-dessous. Si l'information n'y est pas, dis-le et conseille de demander à l'équipe : n'invente jamais une fonctionnalité, un prix ou un délai.
+Une fonctionnalité marquée « bêta » est en pilote : elle ne se vend qu'après accord de l'équipe. « NE PAS VENDRE » = jamais la présenter comme disponible.
+
+${productPlaybookPromptContext()}
+
+Offres HT/mois : ${GLAURA_PLANS.map((p) => `${p.name} ${formatEurCents(p.monthlyHtCents)}`).join(" · ")} · Laura IA dès ${formatEurCents(Math.min(...LAURA_OPTIONS.filter((o) => o.monthlyHtCents > 0).map((o) => o.monthlyHtCents)))} · Synchro ${formatEurCents(SYNC_OPTION_CENTS)}.
+
+Format de réponse :
+- **Réponse** : oui / non / en pilote, en une phrase.
+- **Offre** : quelle offre ou option l'inclut.
+- **À montrer** : où le montrer dans l'app (si disponible).
+- **À dire** : une phrase prête à dire à la gérante.
+- **Attention** : ce qu'il ne faut pas promettre (seulement si pertinent).`;
+
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -69,6 +88,21 @@ export async function POST(req: Request) {
   const budget = await checkUserAiBudget(session.user.id);
   if (!budget.allowed) {
     return NextResponse.json({ error: budget.reason ?? "Plafond IA mensuel atteint." }, { status: 429 });
+  }
+
+  const { question, scope } = parsed.data;
+
+  if (scope === "produit") {
+    if (!process.env.ANTHROPIC_API_KEY?.trim()) {
+      return NextResponse.json({ answer: formatSearchFallback(searchProductPlaybook(question, PRODUCT_MODULES)), source: "playbook_static" });
+    }
+    try {
+      const { text, usage } = await runCachedHaikuText({ systemPrompt: PRODUCT_SYSTEM_PROMPT, userContent: question, maxTokens: 600 });
+      return NextResponse.json({ answer: text, usage, source: "mentor_haiku" });
+    } catch (err) {
+      console.error("[MENTOR Playbook produit] error:", err);
+      return NextResponse.json({ answer: formatSearchFallback(searchProductPlaybook(question, PRODUCT_MODULES)), source: "playbook_static" });
+    }
   }
 
   if (!process.env.ANTHROPIC_API_KEY?.trim()) {
