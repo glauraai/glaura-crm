@@ -33,13 +33,15 @@ export async function loadUserCounts(): Promise<Loaded<UserCounts>> {
     const users = getDb().collection("userProfile");
     // Same definition as the Flutter admin: provider = userRole 2 && initialUserRole 2, minus isDeleted,
     // active = not (enable == false && isActive == false). Field-masked read keeps it cheap.
-    const [customers, providerSnap] = await Promise.all([
+    // Customers soft-deleted from /admin/utilisateurs keep userRole 0 and only get isDeleted.
+    const [allCustomers, deletedCustomers, providerSnap] = await Promise.all([
       count(users.where("userRole", "==", 0)),
+      count(users.where("userRole", "==", 0).where("isDeleted", "==", true)),
       users.where("userRole", "==", 2).where("initialUserRole", "==", 2).select("isDeleted", "enable", "isActive").get(),
     ]);
     const live = providerSnap.docs.map((d) => d.data()).filter((p) => p.isDeleted !== true);
     const activeProviders = live.filter(isProviderActive).length;
-    return { ok: true, data: { customers, providers: live.length, activeProviders } };
+    return { ok: true, data: { customers: Math.max(allCustomers - deletedCustomers, 0), providers: live.length, activeProviders } };
   } catch (err) {
     console.error("[admin-dashboard] comptage Firestore impossible", err);
     return { ok: false, error: "Comptages Firestore indisponibles." };
