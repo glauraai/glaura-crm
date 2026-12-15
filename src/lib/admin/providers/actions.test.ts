@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { requireAdmin, logAdminAction, revalidatePath, redirect, accounts, calls, getProviderProfile, requestStripeOfferLink } = vi.hoisted(() => ({
+const { requireAdmin, logAdminAction, revalidatePath, redirect, accounts, calls, getProviderProfile, loadEmployeeAccesses, requestStripeOfferLink } = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
   logAdminAction: vi.fn(),
   revalidatePath: vi.fn(),
@@ -12,6 +12,7 @@ const { requireAdmin, logAdminAction, revalidatePath, redirect, accounts, calls,
     manageEmployeeAccess: vi.fn(), schedulePlanChange: vi.fn(), setUserPassword: vi.fn(),
   },
   getProviderProfile: vi.fn(),
+  loadEmployeeAccesses: vi.fn(),
   requestStripeOfferLink: vi.fn(),
 }));
 
@@ -21,7 +22,7 @@ vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => revalidatePa
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
 vi.mock("./accounts", () => accounts);
 vi.mock("./gateway-calls", () => calls);
-vi.mock("./detail", () => ({ getProviderProfile: (u: string) => getProviderProfile(u) }));
+vi.mock("./detail", () => ({ getProviderProfile: (u: string) => getProviderProfile(u), loadEmployeeAccesses: (u: string) => loadEmployeeAccesses(u) }));
 vi.mock("@/lib/pricing/offer-link", () => ({ requestStripeOfferLink: (i: unknown) => requestStripeOfferLink(i) }));
 
 import { nextCacheMock } from "@/test/next-cache-mock";
@@ -33,7 +34,7 @@ const PASSWORD = "S3cret-Passw0rd!";
 
 beforeEach(() => {
   nextCacheMock.reset();
-  for (const m of [requireAdmin, logAdminAction, revalidatePath, redirect, getProviderProfile, requestStripeOfferLink, ...Object.values(accounts), ...Object.values(calls)]) m.mockReset();
+  for (const m of [requireAdmin, logAdminAction, revalidatePath, redirect, getProviderProfile, loadEmployeeAccesses, requestStripeOfferLink, ...Object.values(accounts), ...Object.values(calls)]) m.mockReset();
   requireAdmin.mockResolvedValue({ id: "admin1", email: "admin@glaura.ai" });
   getProviderProfile.mockResolvedValue({ companyName: "Chez Léa", stripeSubscriptionIsLive: true });
   redirect.mockImplementation((to: string) => { throw new Error(`REDIRECT:${to}`); });
@@ -55,6 +56,28 @@ describe("every action requires an admin", () => {
     expect(requireAdmin).toHaveBeenCalledTimes(1);
     expect(logAdminAction).not.toHaveBeenCalled();
     for (const m of [...Object.values(accounts), ...Object.values(calls)]) expect(m).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadEmployeeAccessAction", () => {
+  it("requires an admin and does not load anything otherwise", async () => {
+    requireAdmin.mockRejectedValue(new Error("Accès réservé à l’administration."));
+    await expect(actions.loadEmployeeAccessAction("u1")).rejects.toThrow("Accès réservé");
+    expect(loadEmployeeAccesses).not.toHaveBeenCalled();
+  });
+  it("rejects an invalid provider id without loading", async () => {
+    expect(await actions.loadEmployeeAccessAction("  ")).toMatchObject({ ok: false });
+    expect(await actions.loadEmployeeAccessAction("x".repeat(200))).toMatchObject({ ok: false });
+    expect(loadEmployeeAccesses).not.toHaveBeenCalled();
+  });
+  it("returns the accesses for a trimmed id", async () => {
+    loadEmployeeAccesses.mockResolvedValue({ ok: true, items: [{ id: "a", email: "e@x.fr", enabled: true }] });
+    expect(await actions.loadEmployeeAccessAction(" u1 ")).toEqual({ ok: true, items: [{ id: "a", email: "e@x.fr", enabled: true }] });
+    expect(loadEmployeeAccesses).toHaveBeenCalledWith("u1");
+  });
+  it("turns an unexpected failure into an error result", async () => {
+    loadEmployeeAccesses.mockRejectedValue(new Error("boom"));
+    expect(await actions.loadEmployeeAccessAction("u1")).toMatchObject({ ok: false });
   });
 });
 

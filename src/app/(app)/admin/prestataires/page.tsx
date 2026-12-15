@@ -1,8 +1,8 @@
 import Link from "next/link";
+import { ProviderCard } from "@/components/admin/providers/ProviderCard";
 import { RefreshBar } from "@/components/admin/RefreshBar";
 import { requireAdmin } from "@/lib/access";
 import { loadProviderList } from "@/lib/admin/providers/list";
-import { frenchDate } from "@/lib/crm-format";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -58,25 +58,10 @@ export default async function ProvidersPage({ searchParams }: { searchParams: Pr
               <button className={input}>Rechercher</button>
             </form>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-slate-500"><tr>{["Salon", "Contact", "Adresse", "État", "Abonnement", "Créé le", "CRM"].map((t) => <th key={t} className="p-4 font-medium">{t}</th>)}</tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {list.page.items.map((r) => (
-                  <tr key={r.uid}>
-                    <td className="p-4"><Link href={`/admin/prestataires/${r.uid}`} className="font-medium text-slate-950 hover:text-rose-700">{r.companyName || r.name || r.uid}</Link><p className="text-xs text-slate-500">{r.name}</p></td>
-                    <td className="p-4"><p>{r.email}</p><p className="text-xs text-slate-500">{r.phone}</p></td>
-                    <td className="max-w-56 p-4 text-slate-600">{r.address || "—"}</td>
-                    <td className="p-4"><span className={r.active ? "text-emerald-700" : "text-rose-700"}>{r.active ? "Actif" : "Inactif"}</span></td>
-                    <td className="p-4">{r.planLabel || "—"}{r.stripeStatus && <p className="text-xs text-slate-500">{r.stripeStatus}</p>}</td>
-                    <td className="p-4 text-slate-500">{r.createdAtMs ? frenchDate(new Date(r.createdAtMs)) : "—"}</td>
-                    <td className="p-4">{list.salonByProvider.get(r.uid) ? <Link href={`/salons/${list.salonByProvider.get(r.uid)}`} className="text-rose-700">Fiche CRM</Link> : <span className="text-slate-400">—</span>}</td>
-                  </tr>
-                ))}
-                {list.page.items.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-slate-500">Aucun prestataire.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+          <ul className="space-y-3">
+            {list.page.items.map((r) => <li key={r.uid}><ProviderCard row={r} crmSalonId={list.salonByProvider.get(r.uid)} /></li>)}
+            {list.page.items.length === 0 && <li className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500">Aucun prestataire.</li>}
+          </ul>
           <nav aria-label="Pagination" className="flex items-center justify-between text-sm text-slate-500">
             <span>{list.page.total.toLocaleString("fr-FR")} résultat(s) · page {list.page.page} / {list.page.pageCount}</span>
             <span className="flex gap-4">

@@ -47,7 +47,9 @@ export async function loadProviderDetail(uid: string) {
   };
 }
 
-async function loadEmployeeAccesses(uid: string): Promise<{ ok: true; items: EmployeeAccess[] } | { ok: false; error: string }> {
+export type EmployeeAccessResult = { ok: true; items: EmployeeAccess[] } | { ok: false; error: string };
+
+export async function loadEmployeeAccesses(uid: string): Promise<EmployeeAccessResult> {
   const res = await adminGatewayFetch<{ accesses?: EmployeeAccess[] }>("/adminManageEmployeePortalAccess", { query: { providerId: uid } });
   return res.ok ? { ok: true, items: res.data.accesses ?? [] } : { ok: false, error: res.error };
 }

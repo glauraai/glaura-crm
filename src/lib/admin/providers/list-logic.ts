@@ -9,6 +9,11 @@ export type ProviderRow = {
   name: string;
   email: string;
   phone: string;
+  countryCode: string;
+  localPhone: string;
+  profileImg: string;
+  billingExempt: boolean;
+  hasPendingPlanChange: boolean;
   address: string;
   slug: string;
   active: boolean;
@@ -46,6 +51,11 @@ export function toProviderRow(uid: string, d: Record<string, unknown>): Provider
     name: str(d.name),
     email: str(d.email),
     phone: [str(d.countryCode), str(d.phone)].filter(Boolean).join(" "),
+    countryCode: str(d.countryCode),
+    localPhone: str(d.phone),
+    profileImg: /^https:\/\//i.test(str(d.profileImg)) ? str(d.profileImg) : "",
+    billingExempt: d.billingExempt === true,
+    hasPendingPlanChange: Boolean(d.pendingPlanChange),
     address: str(d.address),
     slug: str(d.companyUserName),
     active: isProviderActive(d),
