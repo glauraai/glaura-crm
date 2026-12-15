@@ -2,6 +2,7 @@ import "server-only";
 import { getDb } from "@/lib/firebase-admin";
 import { adminGatewayFetch } from "./gateway";
 import { lastDaysRange } from "./dashboard-format";
+import { isProviderActive } from "./providers/list-logic";
 
 export const METRICS_WINDOW_DAYS = 30;
 
@@ -37,7 +38,7 @@ export async function loadUserCounts(): Promise<Loaded<UserCounts>> {
       users.where("userRole", "==", 2).where("initialUserRole", "==", 2).select("isDeleted", "enable", "isActive").get(),
     ]);
     const live = providerSnap.docs.map((d) => d.data()).filter((p) => p.isDeleted !== true);
-    const activeProviders = live.filter((p) => !(p.enable === false && p.isActive === false)).length;
+    const activeProviders = live.filter(isProviderActive).length;
     return { ok: true, data: { customers, providers: live.length, activeProviders } };
   } catch (err) {
     console.error("[admin-dashboard] comptage Firestore impossible", err);
