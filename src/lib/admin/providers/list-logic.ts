@@ -53,7 +53,7 @@ export function toProviderRow(uid: string, d: Record<string, unknown>): Provider
     phone: [str(d.countryCode), str(d.phone)].filter(Boolean).join(" "),
     countryCode: str(d.countryCode),
     localPhone: str(d.phone),
-    profileImg: str(d.profileImg),
+    profileImg: /^https:\/\//i.test(str(d.profileImg)) ? str(d.profileImg) : "",
     billingExempt: d.billingExempt === true,
     hasPendingPlanChange: Boolean(d.pendingPlanChange),
     address: str(d.address),
