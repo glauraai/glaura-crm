@@ -402,7 +402,7 @@ button:focus-visible,input:focus-visible{outline:2px solid rgba(255,77,138,.6);o
                     <div style="background:#fff;border:1px solid #EAEAEA;border-radius:16px;overflow:hidden">
                       <div role="table" aria-label="Tarifs" style="display:flex;flex-direction:column">
                         <div role="row" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:12px 20px;background:#F8F8F7;border-bottom:1px solid #EAEAEA;font-size:12px;font-weight:600;color:#737373;letter-spacing:.02em">
-                          <span role="columnheader">Offre</span><span role="columnheader" style="text-align:right">Mensuel</span><span role="columnheader" style="text-align:right">Engagement annuel (prix/mois)</span>
+                          <span role="columnheader">Offre</span><span role="columnheader" style="text-align:right">Mensuel HT</span><span role="columnheader" style="text-align:right">Annuel HT, payé en 1 fois</span>
                         </div>
                         <sc-for list="{{ pricing }}" as="p" hint-placeholder-count="3">
                           <div role="row" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:center;min-height:56px;padding:0 20px;border-top:{{ p.bt }};font-variant-numeric:tabular-nums">
@@ -577,9 +577,10 @@ button:focus-visible,input:focus-visible{outline:2px solid rgba(255,77,138,.6);o
 <script type="text/x-dc" data-dc-script data-props="{&quot;showDrafts&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;label&quot;: &quot;Marquer les réponses « Brouillon à valider »&quot;}}">
 const KEY = 'glaura-playbook-v1';
 const PRICING = [
-  { name: 'Essentiel', monthly: '29 €', annual: '14,90 €' },
-  { name: 'Solo', monthly: '59 €', annual: '39 €' },
-  { name: 'Salon Pro', monthly: '99 €', annual: '79 €' }
+  // Keep in sync with src/lib/pricing/catalog.ts (GLAURA_PLANS). Annual 1× = 10 months billed (2 months free).
+  { name: 'Indépendante', monthly: '14,90 €', annual: '149 € (2 mois offerts)' },
+  { name: 'Salon solo', monthly: '39 €', annual: '390 € (2 mois offerts)' },
+  { name: 'Salon équipe', monthly: '79 €', annual: '790 € (2 mois offerts)' }
 ];
 const CATS = [
   { id: 'equipe', label: 'Déjà équipé' },
@@ -595,7 +596,7 @@ const OBJ = [
   { id: 'o-treatwell', cat: 'equipe', draft: true, q: "J'utilise déjà Treatwell.", a: "Parfait, vous êtes déjà visible en ligne. Ce que je veux vous montrer, c'est comment vos vidéos peuvent vous amener des clientes et les faire revenir. Cinq minutes jeudi, ça vous va ?", goal: "Positionner Glaura sur l'acquisition et la fidélisation." },
   { id: 'o-temps', cat: 'temps', draft: true, q: "Je n'ai pas le temps.", a: "Je comprends, vos journées sont pleines. C'est pour ça que je vous propose cinq minutes seulement, au moment qui vous arrange. Plutôt en début ou en fin de journée ?", goal: "Réduire l'engagement perçu et proposer un choix de créneau." },
   { id: 'o-message', cat: 'reflechir', draft: true, q: "Envoyez-moi un message.", a: "Avec plaisir, je vous envoie la confirmation par message. Le plus simple reste de vous montrer votre salon déjà préparé : cinq minutes sur place. Jeudi 14 h, c'est possible ?", goal: "Transformer la demande d'information en rendez-vous." },
-  { id: 'o-prix', cat: 'prix', draft: true, q: "Ça coûte combien ?", a: `Les offres commencent à ${PRICING[0].annual} par mois avec un engagement annuel. Avant de parler de prix, je préfère vous montrer ce que ça peut apporter à votre salon. Je passe jeudi ?`, goal: "Donner une réponse honnête, puis revenir au rendez-vous." },
+  { id: 'o-prix', cat: 'prix', draft: true, q: "Ça coûte combien ?", a: `Les offres commencent à ${PRICING[0].monthly} HT par mois. Avant de parler de prix, je préfère vous montrer ce que ça peut apporter à votre salon. Je passe jeudi ?`, goal: "Donner une réponse honnête, puis revenir au rendez-vous." },
   { id: 'o-cher', cat: 'prix', draft: true, q: "C'est trop cher pour moi.", a: "Je comprends. Regardons ensemble ce dont vous avez vraiment besoin : il existe plusieurs offres, et l'engagement annuel réduit le prix mensuel. On choisit celle qui correspond à votre salon.", goal: "Identifier l'offre adaptée plutôt que négocier." },
   { id: 'o-reflechir', cat: 'reflechir', draft: true, q: "Je vais réfléchir.", a: "Bien sûr. Qu'est-ce qui vous fait hésiter aujourd'hui ? Si c'est une question de moment, on fixe une date pour que je repasse.", goal: "Identifier l'objection réelle et fixer une nouvelle date de passage." },
   { id: 'o-resultats', cat: 'doutes', draft: true, q: "Est-ce que ça va vraiment m'apporter des clientes ?", a: "Je ne peux pas vous promettre un nombre de réservations. Ce que je peux vous montrer, c'est comment vos vidéos deviennent réservables et comment les relances font revenir vos clientes. Vous jugerez par vous-même.", goal: "Rester crédible : aucune promesse chiffrée." },
