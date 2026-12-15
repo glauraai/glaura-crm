@@ -7,6 +7,7 @@ import { filterProviders, paginate, parseListParams, sortByCreatedDesc, summariz
 const LIST_FIELDS = [
   "companyName", "name", "email", "phone", "countryCode", "address", "companyUserName", "enable", "isActive", "isDeleted",
   "createdAt", "created_at", "subscriptionPlanCode", "subscriptionPlanName", "stripeSubscriptionStatus",
+  "profileImg", "billingExempt", "pendingPlanChange",
 ] as const;
 
 /**
