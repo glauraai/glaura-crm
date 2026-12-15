@@ -30,6 +30,11 @@ describe("toProviderRow", () => {
     const r = row("u1", { companyName: " Chez Léa ", name: "Léa", email: "a@b.fr", countryCode: "+33", phone: "612345678", enable: false, isActive: false, subscriptionPlanCode: "pro", stripeSubscriptionStatus: "active", created_at: 1_700_000_000_000 });
     expect(r).toMatchObject({ uid: "u1", companyName: "Chez Léa", phone: "+33 612345678", active: false, planLabel: "pro", stripeStatus: "active", createdAtMs: 1_700_000_000_000 });
   });
+  it("maps card fields (avatar, billing flags, split phone)", () => {
+    const r = row("u", { profileImg: " https://x/y.jpg ", billingExempt: true, pendingPlanChange: { planCode: "pro" }, countryCode: "+33", phone: "6" });
+    expect(r).toMatchObject({ profileImg: "https://x/y.jpg", billingExempt: true, hasPendingPlanChange: true, countryCode: "+33", localPhone: "6" });
+    expect(row("u", {})).toMatchObject({ profileImg: "", billingExempt: false, hasPendingPlanChange: false });
+  });
   it("prefers the plan name over the code", () => {
     expect(row("u", { subscriptionPlanName: "Salon", subscriptionPlanCode: "x" }).planLabel).toBe("Salon");
   });

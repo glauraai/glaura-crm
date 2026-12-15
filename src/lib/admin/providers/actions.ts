@@ -10,7 +10,7 @@ import { requestStripeOfferLink } from "@/lib/pricing/offer-link";
 import type { BillingCadence } from "@/generated/prisma/enums";
 import type { ActionState } from "./action-state";
 import { changeProviderEmail, createPasswordResetLink, setBillingExempt, updateProviderProfile } from "./accounts";
-import { getProviderProfile } from "./detail";
+import { getProviderProfile, loadEmployeeAccesses, type EmployeeAccessResult } from "./detail";
 import {
   activateProvider, cancelPlanChange, cancelSubscription, deleteProvider, duplicateProvider, manageEmployeeAccess,
   schedulePlanChange, setUserPassword,
@@ -18,7 +18,7 @@ import {
 import {
   activateSchema, billingExemptSchema, cancelPlanChangeSchema, cancelSubscriptionSchema, changeEmailSchema,
   deleteProviderSchema, duplicateSchema, editProfileSchema, employeeAccessSchema, offerLinkSchema, resetLinkSchema,
-  schedulePlanSchema, setPasswordSchema,
+  providerIdSchema, schedulePlanSchema, setPasswordSchema,
 } from "./schemas";
 
 type Done = { ok: true; message: string; secret?: string; redirectTo?: string } | { ok: false; error: string };
@@ -120,6 +120,19 @@ export async function manageEmployeeAccessAction(_prev: ActionState, fd: FormDat
     payload: (d) => ({ operation: d.action, ...("accessId" in d ? { accessId: d.accessId } : {}), ...("email" in d ? { email: d.email } : {}), passwordChanged: "password" in d && Boolean(d.password) }),
     run: async (d) => fromCall(await manageEmployeeAccess(d), "Accès employé mis à jour."),
   });
+}
+
+/** Read-only lazy load for the employee-access dialog (a gateway call, so not done while rendering the list). */
+export async function loadEmployeeAccessAction(providerId: string): Promise<EmployeeAccessResult> {
+  await requireAdmin();
+  const parsed = providerIdSchema.safeParse(providerId);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Identifiant prestataire invalide." };
+  try {
+    return await loadEmployeeAccesses(parsed.data);
+  } catch (err) {
+    console.error("[admin-providers] load_employee_access", parsed.data, err);
+    return { ok: false, error: "Impossible de charger les accès employés." };
+  }
 }
 
 export async function setProviderActive(_prev: ActionState, fd: FormData) {
