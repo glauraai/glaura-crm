@@ -13,9 +13,10 @@ const { requireAdmin, logAdminAction, revalidatePath, store } = vi.hoisted(() =>
 }));
 vi.mock("@/lib/access", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("../audit", () => ({ logAdminAction: (e: unknown) => logAdminAction(e) }));
-vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
+vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => revalidatePath(p), updateTag: (await import("@/test/next-cache-mock")).nextCacheMock.module.updateTag }));
 vi.mock("./store", () => store);
 
+import { nextCacheMock } from "@/test/next-cache-mock";
 import * as actions from "./actions";
 
 const fd = (o: Record<string, string | File>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -23,6 +24,7 @@ const last = () => logAdminAction.mock.calls.at(-1)![0] as Record<string, unknow
 const jpegFile = (size = 100) => new File([new Uint8Array([0xff, 0xd8, 0xff, ...new Uint8Array(size)])], "a.jpg", { type: "image/jpeg" });
 
 beforeEach(() => {
+  nextCacheMock.reset();
   for (const m of [requireAdmin, logAdminAction, revalidatePath, ...Object.values(store)]) m.mockReset();
   requireAdmin.mockResolvedValue({ id: "admin1", email: "admin@glaura.ai" });
 });
@@ -51,6 +53,7 @@ describe("categories", () => {
     expect(store.createCategory).toHaveBeenCalledWith({ name: "Coiffure", imageUrl: "https://url" });
     expect(last()).toMatchObject({ ok: true, payload: { name: "Coiffure", withImage: true } });
     expect(revalidatePath).toHaveBeenCalledWith("/admin/services");
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:services"]);
   });
   it("rejects non-image uploads and duplicate names, auditing the failure", async () => {
     const bad = new File(["<svg/>"], "a.svg", { type: "image/svg+xml" });

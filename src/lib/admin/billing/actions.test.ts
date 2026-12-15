@@ -6,11 +6,12 @@ const { requireAdmin, logAdminAction, revalidatePath, set, loadCommissionConfig 
 }));
 vi.mock("@/lib/access", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("../audit", () => ({ logAdminAction: (e: unknown) => logAdminAction(e) }));
-vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
+vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => revalidatePath(p), updateTag: (await import("@/test/next-cache-mock")).nextCacheMock.module.updateTag }));
 vi.mock("firebase-admin/firestore", () => ({ FieldValue: { serverTimestamp: () => "SERVER_TS" } }));
 vi.mock("./data", () => ({ loadCommissionConfig: () => loadCommissionConfig() }));
 vi.mock("@/lib/firebase-admin", () => ({ getDb: () => ({ collection: (c: string) => ({ doc: (id: string) => ({ set: (d: unknown, o: unknown) => set(`${c}/${id}`, d, o) }) }) }) }));
 
+import { nextCacheMock } from "@/test/next-cache-mock";
 import { saveCommissionRates } from "./actions";
 
 const valid = { freeDefault: "15", freeSalonAttributed: "5", noActiveSubscription: "15", paidApp: "12", paidAppManual: "2", paidDefault: "10", confirm: "on" };
@@ -18,6 +19,7 @@ const fd = (o: Record<string, string>) => { const f = new FormData(); for (const
 const audit = () => logAdminAction.mock.calls.at(-1)![0] as Record<string, unknown> & { payload: { before: Record<string, number>; after: Record<string, number>; changed: unknown } };
 
 beforeEach(() => {
+  nextCacheMock.reset();
   for (const m of [requireAdmin, logAdminAction, revalidatePath, set, loadCommissionConfig]) m.mockReset();
   requireAdmin.mockResolvedValue({ id: "a1", email: "admin@glaura.ai" });
   loadCommissionConfig.mockResolvedValue({ docId: "settings", exists: true, data: { free_plan_rate: 15, paid_plan_app_rate: 10 } });
@@ -43,6 +45,7 @@ describe("saveCommissionRates", () => {
     expect(opts).toEqual({ merge: true });
     expect(data).toMatchObject({ paid_plan_app_rate: 12, commissionRateSchemaVersion: 2, updatedAt: "SERVER_TS", plan_origin_rates: { paid: { app_rate: 12 } } });
     expect(audit()).toMatchObject({ ok: true, targetId: "settings", actorEmail: "admin@glaura.ai" });
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:commission"]);
     expect(audit().payload.before.paidApp).toBe(10);
     expect(audit().payload.after.paidApp).toBe(12);
     expect(audit().payload.changed).toEqual([{ key: "paidApp", before: 10, after: 12 }]);

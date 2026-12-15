@@ -7,12 +7,13 @@ const { requireAdmin, logAdminAction, revalidatePath, store } = vi.hoisted(() =>
 }));
 vi.mock("@/lib/access", () => ({ requireAdmin: () => requireAdmin() }));
 vi.mock("../audit", () => ({ logAdminAction: (e: unknown) => logAdminAction(e) }));
-vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
+vi.mock("next/cache", async () => ({ revalidatePath: (p: string) => revalidatePath(p), updateTag: (await import("@/test/next-cache-mock")).nextCacheMock.module.updateTag }));
 vi.mock("firebase-admin/firestore", () => ({ FieldValue: { serverTimestamp: () => "SERVER_TS" } }));
 vi.mock("@/lib/firebase-admin", () => ({
   getDb: () => ({ collection: (c: string) => ({ doc: (id: string) => ({ path: `${c}/${id}`, get: store.get, update: store.update }) }) }),
 }));
 
+import { nextCacheMock } from "@/test/next-cache-mock";
 import * as actions from "./actions";
 
 const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
@@ -20,6 +21,7 @@ const audit = () => logAdminAction.mock.calls.at(-1)![0] as Record<string, unkno
 const ids = { collection: "videos", videoId: "v1" };
 
 beforeEach(() => {
+  nextCacheMock.reset();
   for (const m of [requireAdmin, logAdminAction, revalidatePath, store.update, store.get]) m.mockReset();
   requireAdmin.mockResolvedValue({ id: "a1", email: "admin@glaura.ai" });
   store.get.mockImplementation(async () => ({ exists: store.exists, data: () => store.data }));
@@ -43,6 +45,7 @@ describe("setVideoBoost", () => {
     expect(store.update).toHaveBeenCalledWith({ isBoosted: true });
     expect(audit()).toMatchObject({ action: "video.set_boost", targetId: "videos/v1", actorId: "a1", ok: true, payload: { before: { isBoosted: false }, after: { isBoosted: true } } });
     expect(revalidatePath).toHaveBeenCalledWith("/admin/contenu");
+    expect(nextCacheMock.updateTag.mock.calls.map((c) => c[0])).toEqual(["admin:videos"]);
   });
   it("audits a validation failure", async () => {
     const r = await actions.setVideoBoost(null, fd({ collection: "users", videoId: "v1", boost: "true" }));

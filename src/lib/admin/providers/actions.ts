@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { z } from "zod";
 import { requireAdmin } from "@/lib/access";
 import { logAdminAction } from "../audit";
+import { invalidateAdmin, TAGS } from "../cache";
 import { requestStripeOfferLink } from "@/lib/pricing/offer-link";
 import type { BillingCadence } from "@/generated/prisma/enums";
 import type { ActionState } from "./action-state";
@@ -59,6 +60,7 @@ async function execute<S extends z.ZodType<{ providerId: string }>>(fd: FormData
   }
   await logAdminAction({ ...actor, targetId: data.providerId, payload: spec.payload(data), ok: done.ok, error: done.ok ? null : done.error });
   if (!done.ok) return { ok: false, message: done.error };
+  invalidateAdmin([TAGS.providers, TAGS.counts, TAGS.subscriptions]);
   revalidatePath("/admin/prestataires");
   revalidatePath(detailPath(data.providerId));
   revalidatePath("/admin");

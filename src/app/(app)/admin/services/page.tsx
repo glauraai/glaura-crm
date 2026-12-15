@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/access";
-import { listCategories } from "@/lib/admin/services/store";
+import { RefreshBar } from "@/components/admin/RefreshBar";
+import { loadCategories } from "@/lib/admin/services/cached";
 import { AdminActionForm } from "@/components/admin/AdminActionForm";
 import { createCategoryAction } from "@/lib/admin/services/actions";
 import { CategoryList, IMAGE_ACCEPT } from "@/components/admin/services/CategoryList";
@@ -11,15 +12,16 @@ export const dynamic = "force-dynamic";
 
 export default async function ServicesCategoriesPage() {
   await requireAdmin();
-  let categories: Awaited<ReturnType<typeof listCategories>> | null = null;
+  let categories: Awaited<ReturnType<typeof loadCategories>>["data"] | null = null;
+  let fetchedAt: number | null = null;
   try {
-    categories = await listCategories();
+    ({ data: categories, fetchedAt } = await loadCategories());
   } catch (err) {
     console.error("[admin-services] chargement des catégories impossible", err);
   }
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
-      <header><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></header>
+      <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Services</h1></div><RefreshBar scope="services" fetchedAt={fetchedAt} /></header>
       <ServicesTabs current="/admin/services" />
       {!categories ? (
         <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">Impossible de charger les catégories (Firestore indisponible).</p>

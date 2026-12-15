@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { requireAdmin } from "@/lib/access";
 import { loadProviderList } from "@/lib/admin/providers/list";
 import { frenchDate } from "@/lib/crm-format";
@@ -35,7 +36,7 @@ export default async function ProvidersPage({ searchParams }: { searchParams: Pr
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-sm font-medium text-rose-600">Admin plateforme</p><h1 className="mt-1 text-3xl font-semibold text-slate-950">Prestataires</h1></div>
-        <Link href="/onboarding" className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white">Créer un compte salon</Link>
+        <div className="flex items-center gap-3"><RefreshBar scope="prestataires" fetchedAt={list?.fetchedAt} /><Link href="/onboarding" className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white">Créer un compte salon</Link></div>
       </header>
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">{error}</p>}
       {list && (

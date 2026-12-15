@@ -10,6 +10,7 @@ import { yesterday } from "@/lib/admin/reports/dates";
 import type { ProviderMetricsReport } from "@/lib/admin/reports/remote-schemas";
 import type { ReportParams } from "@/lib/admin/reports/search-params";
 import { formatCount, formatEur } from "@/lib/admin/dashboard-format";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { RangeForm } from "./RangeForm";
 import { buttonClass, Chip, ErrorNote, InfoNote, inputClass, KpiCard, KpiGrid, Panel, Th } from "./ui";
 
@@ -52,6 +53,7 @@ export async function ProvidersView({ params }: { params: ReportParams }) {
   const total = report?.ok ? report.data.providers.length : 0;
   return (
     <div className="space-y-6">
+      <div className="flex justify-end"><RefreshBar scope="rapports-prestataires" fetchedAt={report?.ok ? report.fetchedAt : null} /></div>
       <Panel className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {PERIODS.map((p) => <Chip key={p} href={reportHref({ tab: "prestataires", pp: p === "last30" ? undefined : p, ...(p === "custom" ? { du: params.du, au: params.au } : {}) })} active={params.pp === p}>{PROVIDER_PERIOD_LABELS[p]}</Chip>)}

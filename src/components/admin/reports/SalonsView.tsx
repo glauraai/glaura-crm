@@ -4,6 +4,7 @@ import { reportHref } from "@/lib/admin/reports/href";
 import { isSalonSortKey, salonsKpis, signed, sortedSalons } from "@/lib/admin/reports/salons-logic";
 import type { ReportParams } from "@/lib/admin/reports/search-params";
 import { formatCount } from "@/lib/admin/dashboard-format";
+import { RefreshBar } from "@/components/admin/RefreshBar";
 import { SalonsChartCard } from "./SalonsChart";
 import { buttonClass, ErrorNote, inputClass, KpiCard, KpiGrid, Panel, Th } from "./ui";
 
@@ -21,6 +22,7 @@ export async function SalonsView({ params }: { params: ReportParams }) {
   const y = k.yesterday;
   return (
     <div className="space-y-6">
+      <div className="flex justify-end"><RefreshBar scope="rapports-activite" fetchedAt={res.fetchedAt} /></div>
       <KpiGrid>
         <KpiCard label="Salons hier" value={y ? formatCount(y.salons) : "—"} hint={y ? `${formatCount(y.bookings)} réservations · ${dayShort(y.day)}` : "Aucune donnée"} />
         <KpiCard label="Moyenne salons / jour (7 j)" value={decimal1(k.last7Avg)} delta={k.avgDelta === null ? null : signed(k.avgDelta, 1)}
