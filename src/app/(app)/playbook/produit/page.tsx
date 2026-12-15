@@ -1,6 +1,7 @@
 import { requireMember } from "@/lib/access";
 import { PlaybookTabs } from "@/components/PlaybookTabs";
 import { ProductModuleSection } from "@/components/ProductModuleSection";
+import { ProductPlaybookSearch } from "@/components/ProductPlaybookSearch";
 import { DIFFERENTIATORS, NEVER_PROMISE, PRODUCT_MODULES } from "@/lib/product-playbook/content";
 import { planColumns } from "@/lib/product-playbook/plans";
 
@@ -32,6 +33,8 @@ export default async function ProductPlaybookPage() {
         </aside>
 
         <main className="min-w-0 flex-1 space-y-6">
+          <ProductPlaybookSearch />
+
           <header className="rounded-2xl bg-slate-950 p-6 text-white">
             <p className="text-sm font-medium text-rose-300">Ce que tu vends, concrètement</p>
             <h2 className="mt-1 text-2xl font-semibold tracking-tight">Attire. Convertis. Fidélise.</h2>
