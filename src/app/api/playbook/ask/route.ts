@@ -4,6 +4,8 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
 import { checkUserAiBudget, runCachedHaikuText } from "@/lib/agents/llm";
 import { computeObjectionStats, KNOWN_OBJECTIONS, MENTOR_RUBRIC_STEPS } from "@/lib/agents/mentor";
+import { searchDocs } from "@/lib/playbook-search/core";
+import { loadSalesPlaybookDocs, salesPlaybookPromptContext } from "@/lib/sales-playbook/extract";
 import { SALES_ANGLES } from "@/lib/gtm/scoring";
 import { productPlaybookPromptContext } from "@/lib/product-playbook/prompt";
 import { PRODUCT_MODULES } from "@/lib/product-playbook/content";
@@ -15,7 +17,8 @@ const askSchema = z.object({
   scope: z.enum(["commercial", "produit"]).default("commercial"),
 });
 
-const PLAYBOOK_SYSTEM_PROMPT = `Tu es MENTOR, l'assistant Playbook commercial intégré au CRM Glaura.
+function buildCommercialPrompt(): string {
+  return `Tu es MENTOR, l'assistant Playbook commercial intégré au CRM Glaura.
 Tu réponds de façon directe, actionnable et concise (en français, en tutoyant le commercial) aux questions terrain.
 Base-toi UNIQUEMENT sur le référentiel Glaura ci-dessous et les statistiques réelles d'objections fournies :
 
@@ -38,10 +41,36 @@ ${GLAURA_PLANS.map((p) => `- ${p.name} : ${formatEurCents(p.monthlyHtCents)}/moi
 5) Référentiel produit (ne présente jamais comme disponible une fonctionnalité marquée NE PAS VENDRE ou bêta) :
 ${productPlaybookPromptContext()}
 
+6) Playbook commercial publié (scripts, objections, checklists) — reprends ses formulations quand elles répondent à la question :
+${salesPlaybookPromptContext()}
+
 Format de réponse :
 - Une réponse verbatim prête à dire au gérant (2-3 phrases max)
 - Le point d'attention / pivot playbook
 - Si une stat CRM terrain est pertinente, cite-la.`;
+}
+
+let commercialPrompt: string | null = null;
+function commercialSystemPrompt(): string {
+  if (!commercialPrompt) commercialPrompt = buildCommercialPrompt();
+  return commercialPrompt;
+}
+
+function salesFallback(question: string): string {
+  const hits = searchDocs(question, loadSalesPlaybookDocs());
+  if (hits.length > 0) return formatSearchFallback(hits);
+  const q = question.toLowerCase();
+  const matched = KNOWN_OBJECTIONS.find(
+    (o) =>
+      (q.includes("planity") && o.category.includes("PLANITY")) ||
+      (q.includes("commission") && o.category === "COMMISSION") ||
+      (q.includes("ia") && o.category === "RETICENCE_IA") ||
+      (q.includes("client") && o.category === "PAS_BESOIN_NOUVEAUX_CLIENTS"),
+  );
+  return matched
+    ? `Réponse de référence (${matched.label}) :\n${matched.referenceResponse}`
+    : "Utilise le déroulé Glaura : valide d’abord le besoin prioritaire, montre la solution sur le compte démo préparé, puis relie le prix au besoin.";
+}
 
 const PRODUCT_SYSTEM_PROMPT = `Tu es MENTOR, l'assistant Playbook produit du CRM Glaura.
 Un commercial te pose une question sur le produit Glaura. Réponds en français, en le tutoyant, de façon courte et factuelle.
@@ -106,23 +135,12 @@ export async function POST(req: Request) {
   }
 
   if (!process.env.ANTHROPIC_API_KEY?.trim()) {
-    const q = parsed.data.question.toLowerCase();
-    const matched = KNOWN_OBJECTIONS.find(
-      (o) =>
-        (q.includes("planity") && o.category.includes("PLANITY")) ||
-        (q.includes("commission") && o.category === "COMMISSION") ||
-        (q.includes("ia") && o.category === "RETICENCE_IA") ||
-        (q.includes("client") && o.category === "PAS_BESOIN_NOUVEAUX_CLIENTS"),
-    );
-    const answer = matched
-      ? `Réponse de référence (${matched.label}) :\n${matched.referenceResponse}`
-      : "Utilise le déroulé Glaura en 8 étapes : valide d’abord le besoin prioritaire, montre la solution sur le compte démo préparé, puis relie le prix au besoin (avec le site personnalisé offert en annuel).";
-    return NextResponse.json({ answer, source: "playbook_static" });
+    return NextResponse.json({ answer: salesFallback(question), source: "playbook_static" });
   }
 
   try {
     const { text, usage } = await runCachedHaikuText({
-      systemPrompt: PLAYBOOK_SYSTEM_PROMPT,
+      systemPrompt: commercialSystemPrompt(),
       userContent: JSON.stringify({
         question: parsed.data.question,
         liveCrmObjectionStats: stats,
@@ -132,6 +150,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ answer: text, usage, source: "mentor_haiku" });
   } catch (err) {
     console.error("[MENTOR Playbook Q&A] error:", err);
-    return NextResponse.json({ error: "Impossible de joindre MENTOR pour le moment." }, { status: 502 });
+    return NextResponse.json({ answer: salesFallback(question), source: "playbook_static" });
   }
 }

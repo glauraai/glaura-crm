@@ -61,3 +61,37 @@ describe("POST /api/playbook/ask — produit scope", () => {
     expect((await ask({ question: "Shopify dispo ?", scope: "produit" })).status).toBe(429);
   });
 });
+
+describe("POST /api/playbook/ask — commercial scope", () => {
+  const originalKey = process.env.ANTHROPIC_API_KEY;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    m.auth.mockResolvedValue({ user: { id: "u1" } });
+    m.budget.mockResolvedValue({ allowed: true });
+    m.findMany.mockResolvedValue([]);
+  });
+  afterEach(() => {
+    process.env.ANTHROPIC_API_KEY = originalKey;
+  });
+
+  it("defaults to the commercial scope and answers from the sales playbook without AI", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const data = await (await ask({ question: "Elle me dit qu'elle a déjà Planity" })).json();
+    expect(data.source).toBe("playbook_static");
+    expect(data.answer).toContain("J'ai déjà Planity");
+  });
+
+  it("grounds the AI in the published sales playbook and falls back on error", async () => {
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    m.haiku.mockResolvedValueOnce({ text: "Réponse", usage: {} });
+    await ask({ question: "Que dire si elle veut réfléchir ?", scope: "commercial" });
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Playbook commercial publié");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Je vais réfléchir");
+
+    m.haiku.mockRejectedValueOnce(new Error("down"));
+    const res = await ask({ question: "Que dire si elle veut réfléchir ?" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe("playbook_static");
+  });
+});

@@ -1,9 +1,17 @@
 import { requireMember } from "@/lib/access";
 import { PlaybookTabs } from "@/components/PlaybookTabs";
 import { ProductModuleSection } from "@/components/ProductModuleSection";
-import { ProductPlaybookSearch } from "@/components/ProductPlaybookSearch";
+import { PlaybookSearch } from "@/components/PlaybookSearch";
+import { productSearchDocs } from "@/lib/product-playbook/search";
 import { DIFFERENTIATORS, NEVER_PROMISE, PRODUCT_MODULES } from "@/lib/product-playbook/content";
 import { planColumns } from "@/lib/product-playbook/plans";
+
+const PRODUCT_QUICK_QUESTIONS = [
+  "Est-ce que Shopify est disponible pour un salon ?",
+  "Le marketing est inclus dans l'offre Indépendante ?",
+  "Comment le salon connecte son WhatsApp ?",
+  "La caisse est certifiée NF525 ?",
+];
 
 export default async function ProductPlaybookPage() {
   await requireMember();
@@ -33,7 +41,12 @@ export default async function ProductPlaybookPage() {
         </aside>
 
         <main className="min-w-0 flex-1 space-y-6">
-          <ProductPlaybookSearch />
+          <PlaybookSearch
+            scope="produit"
+            docs={productSearchDocs(PRODUCT_MODULES)}
+            quickQuestions={PRODUCT_QUICK_QUESTIONS}
+            placeholder="Pose ta question : « Shopify c'est dispo ? », « Laura répond sur WhatsApp ? »…"
+          />
 
           <header className="rounded-2xl bg-slate-950 p-6 text-white">
             <p className="text-sm font-medium text-rose-300">Ce que tu vends, concrètement</p>
