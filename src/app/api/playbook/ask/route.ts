@@ -11,6 +11,14 @@ import { productPlaybookPromptContext } from "@/lib/product-playbook/prompt";
 import { PRODUCT_MODULES } from "@/lib/product-playbook/content";
 import { formatSearchFallback, searchProductPlaybook } from "@/lib/product-playbook/search";
 import { GLAURA_PLANS, LAURA_OPTIONS, SYNC_OPTION_CENTS, formatEurCents } from "@/lib/pricing/catalog";
+import { marketingAllowancePromptContext } from "@/lib/pricing/marketing";
+
+const ANSWER_RULES = `Règles de réponse (obligatoires) :
+- Commence par la réponse directe à la question posée : oui / non / le chiffre, en une ou deux phrases.
+- N'écris que des faits présents dans le référentiel. Si un point n'y figure pas, dis-le en une phrase (« Pas dans le référentiel : vérifie avec l'équipe ») et n'invente rien sur ce point, même dans la phrase à dire.
+- Ne te contredis pas : la phrase à dire reprend exactement les faits de ta réponse.
+- Tu tutoies le commercial, mais la phrase « À dire » vouvoie toujours la gérante.
+- 120 mots maximum. Pas de titres en majuscules, pas de gras, pas de section vide ou « non pertinente ».`;
 
 const askSchema = z.object({
   question: z.string().trim().min(4).max(600),
@@ -41,13 +49,18 @@ ${GLAURA_PLANS.map((p) => `- ${p.name} : ${formatEurCents(p.monthlyHtCents)}/moi
 5) Référentiel produit (ne présente jamais comme disponible une fonctionnalité marquée NE PAS VENDRE ou bêta) :
 ${productPlaybookPromptContext()}
 
+${marketingAllowancePromptContext()}
+
 6) Playbook commercial publié (scripts, objections, checklists) — reprends ses formulations quand elles répondent à la question :
 ${salesPlaybookPromptContext()}
 
-Format de réponse :
-- Une réponse verbatim prête à dire au gérant (2-3 phrases max)
-- Le point d'attention / pivot playbook
-- Si une stat CRM terrain est pertinente, cite-la.`;
+${ANSWER_RULES}
+
+Format :
+Réponse : la réponse directe (oui / non / chiffres).
+À dire : une phrase prête à dire à la gérante.
+Attention : un seul point, seulement s'il est utile.
+Les statistiques CRM d'objections fournies avec la question ne se citent que si elles portent exactement sur le même sujet ; sinon n'en parle pas.`;
 }
 
 let commercialPrompt: string | null = null;
@@ -79,14 +92,18 @@ Une fonctionnalité marquée « bêta » est en pilote : elle ne se vend qu'apr�
 
 ${productPlaybookPromptContext()}
 
+${marketingAllowancePromptContext()}
+
 Offres HT/mois : ${GLAURA_PLANS.map((p) => `${p.name} ${formatEurCents(p.monthlyHtCents)}`).join(" · ")} · Laura IA dès ${formatEurCents(Math.min(...LAURA_OPTIONS.filter((o) => o.monthlyHtCents > 0).map((o) => o.monthlyHtCents)))} · Synchro ${formatEurCents(SYNC_OPTION_CENTS)}.
 
-Format de réponse :
-- **Réponse** : oui / non / en pilote, en une phrase.
-- **Offre** : quelle offre ou option l'inclut.
-- **À montrer** : où le montrer dans l'app (si disponible).
-- **À dire** : une phrase prête à dire à la gérante.
-- **Attention** : ce qu'il ne faut pas promettre (seulement si pertinent).`;
+${ANSWER_RULES}
+
+Format :
+Réponse : oui / non / en pilote / les chiffres, en une ou deux phrases.
+Offre : quelle offre ou option l'inclut.
+À montrer : où le montrer dans l'app (si disponible).
+À dire : une phrase prête à dire à la gérante.
+Attention : ce qu'il ne faut pas promettre (seulement si pertinent).`;
 
 export async function POST(req: Request) {
   const session = await auth();

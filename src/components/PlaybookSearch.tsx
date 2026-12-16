@@ -26,7 +26,11 @@ export function PlaybookSearch({ scope, docs, quickQuestions, placeholder }: Pro
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const [showHits, setShowHits] = useState(false);
+
   const hits = useMemo(() => searchDocs(query, docs, 5), [query, docs]);
+  // Once MENTOR has answered this exact question, the keyword hits are secondary: fold them away.
+  const answered = answer !== null && answer.question === query.trim();
 
   async function ask(raw: string) {
     const question = raw.trim();
@@ -45,6 +49,7 @@ export function PlaybookSearch({ scope, docs, quickQuestions, placeholder }: Pro
         setError(data.error ?? "MENTOR n'a pas pu répondre.");
       } else {
         setAnswer({ question, text: data.answer });
+        setShowHits(false);
       }
     } catch {
       setError("Erreur réseau, réessaie.");
@@ -90,7 +95,23 @@ export function PlaybookSearch({ scope, docs, quickQuestions, placeholder }: Pro
         </div>
       )}
 
-      {hits.length > 0 && (
+      {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
+      {answer && (
+        <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
+          <p className="text-xs font-semibold text-violet-700">✦ Réponse de MENTOR</p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{answer.question}</p>
+          <div className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{answer.text.replace(/\*\*/g, "")}</div>
+          <p className="mt-2 text-[11px] text-slate-400">Réponse générée à partir du playbook. En cas de doute, vérifie avec l’équipe avant de promettre.</p>
+        </div>
+      )}
+
+      {answered && hits.length > 0 && (
+        <button type="button" onClick={() => setShowHits((v) => !v)} className="mt-3 text-xs font-medium text-violet-700 hover:underline">
+          {showHits ? "Masquer les passages du playbook" : `Voir les passages du playbook liés (${hits.length})`}
+        </button>
+      )}
+
+      {hits.length > 0 && (!answered || showHits) && (
         <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-100">
           {hits.map((h) => {
             const open = openKey === h.key;
@@ -129,14 +150,6 @@ export function PlaybookSearch({ scope, docs, quickQuestions, placeholder }: Pro
         </ul>
       )}
 
-      {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
-      {answer && (
-        <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">MENTOR · {answer.question}</p>
-          <div className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{answer.text.replace(/\*\*/g, "")}</div>
-          <p className="mt-2 text-[11px] text-slate-400">Réponse générée à partir du playbook. En cas de doute, vérifie avec l’équipe avant de promettre.</p>
-        </div>
-      )}
     </section>
   );
 }
