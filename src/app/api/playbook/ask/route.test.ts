@@ -50,6 +50,7 @@ describe("POST /api/playbook/ask — produit scope", () => {
     const ok = await (await ask({ question: "Shopify c'est dispo ?", scope: "produit" })).json();
     expect(ok.source).toBe("mentor_haiku");
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Playbook produit");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("25 SMS");
 
     m.haiku.mockRejectedValueOnce(new Error("down"));
     const fallback = await (await ask({ question: "Shopify c'est dispo ?", scope: "produit" })).json();
@@ -88,6 +89,9 @@ describe("POST /api/playbook/ask — commercial scope", () => {
     await ask({ question: "Que dire si elle veut réfléchir ?", scope: "commercial" });
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Playbook commercial publié");
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Je vais réfléchir");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("100 SMS");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("0,07 € HT");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).not.toMatch(/verbatim/i);
 
     m.haiku.mockRejectedValueOnce(new Error("down"));
     const res = await ask({ question: "Que dire si elle veut réfléchir ?" });
