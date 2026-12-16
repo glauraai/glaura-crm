@@ -26,7 +26,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { isDailyPriorityActive } from "@/lib/dailyPriority";
 import { wasRepaired } from "@/lib/onboarding/placeholder";
 import { canRevealOnboardingPassword, prepareAccountBlocker } from "@/lib/onboarding-access";
-import { fetchCompanyUserName, onboardingPreviewValues } from "@/lib/onboarding/salon-credentials";
+import { fetchCompanyUserName, fetchProviderActive, onboardingPreviewValues } from "@/lib/onboarding/salon-credentials";
+import { GoLiveButton } from "@/components/admin/providers/GoLiveButton";
 import { salonPageUrl } from "@/lib/onboarding/welcome-email";
 import { cardStats, fetchLiveAccountStats } from "@/lib/onboarding/live-account-stats";
 import { REELS_EVENT_TYPES, reelsStatus } from "@/lib/onboarding/reels/status";
@@ -155,7 +156,11 @@ export default async function SalonDetailPage({
   // The public page renders even while the account is disabled — the team
   // previews it before the demo.
   const accountUid = salon.providerId ?? credentialJob?.accountUid ?? latestJob?.accountUid;
-  const [salonSlug, liveStats] = await Promise.all([fetchCompanyUserName(accountUid), fetchLiveAccountStats(accountUid)]);
+  const [salonSlug, liveStats, accountActive] = await Promise.all([
+    fetchCompanyUserName(accountUid),
+    fetchLiveAccountStats(accountUid),
+    isAdminOnly ? fetchProviderActive(accountUid) : Promise.resolve(null),
+  ]);
   const stats = cardStats(liveStats, latestJob ?? null);
   const reels = latestJob
     ? reelsStatus(await prisma.onboardingJobEvent.findFirst({
@@ -194,6 +199,12 @@ export default async function SalonDetailPage({
         <Link href={backHref} className="text-sm text-slate-500 hover:text-slate-700">← Salons</Link>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
+            {accountUid && accountActive === false && <GoLiveButton providerId={accountUid} />}
+            {accountUid && accountActive === true && (
+              <Link href={`/admin/prestataires/${accountUid}`} className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                ● En ligne
+              </Link>
+            )}
             <form action={triggerScoutBrief}>
               <input type="hidden" name="salonId" value={id} />
               <SubmitButton className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100">
