@@ -476,7 +476,7 @@ async function applyCatalogEnrichment(
   warnings: string[],
 ): Promise<{ serviceCount: number; agentCount: number; reviewCount: number }> {
   // Services.
-  const { payload, variantsByServiceName } = buildServicesPayload(extract, uid);
+  const { payload, variantsByServiceName, staffByServiceName } = buildServicesPayload(extract, uid);
   const serviceCount = await uploadServices(payload, warnings);
   // All the account's services, not just this run's: a re-run (enrich after an
   // extractor fix) skips existing services, and agents still need them all.
@@ -500,14 +500,14 @@ async function applyCatalogEnrichment(
 
   // Agents — real collaborateurs from the source page when the extractor found
   // them (minus those already on the account), else synthesized to the target.
-  // Each agent does all services.
+  // Each agent does all services, unless the source says who does what (Booksy).
   let agentCount = 0;
   const existingAgentNames = allServices.length > 0 ? await readAgentNames(uid, warnings) : null;
   if (existingAgentNames) {
     const names = agentNamesToCreate(extract.staff ?? [], overrides?.agentCount ?? 0, existingAgentNames);
     const agents = names === null
       ? buildAgentDocs(overrides?.agentCount ?? 0, uid, timing, days, allServices)
-      : buildNamedAgentDocs(names, uid, timing, days, allServices);
+      : buildNamedAgentDocs(names, uid, timing, days, allServices, staffByServiceName);
     if (agents.length > 0) agentCount = await createAgents(agents, warnings);
   }
 

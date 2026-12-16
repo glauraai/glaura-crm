@@ -47,3 +47,47 @@ describe("buildServicesPayload", () => {
     expect(DEFAULT_SUBCATEGORY_NAME.trim()).not.toBe("");
   });
 });
+
+describe("buildServicesPayload staff", () => {
+  it("keys each service's Booksy staff by its final (de-duplicated) name", async () => {
+    const { buildServicesPayload } = await import("./account-model");
+    const svc = (name: string, sub: string, staff?: string[]) => ({
+      service_name: name, service_details: "", service_price: 20, duration_minutes: 30,
+      subcategory_name: sub, category: "Nails", ...(staff ? { staff_names: staff } : {}),
+    });
+    const extract = { services: [svc("Pose", "Mains", ["Kim"]), svc("Pose", "Pieds", ["Anne"]), svc("Gommage", "Pieds")] } as never;
+    const { staffByServiceName } = buildServicesPayload(extract, "owner");
+    expect(staffByServiceName).toEqual({ "pose – mains": ["Kim"], "pose – pieds": ["Anne"] });
+  });
+});
+
+describe("buildNamedAgentDocs staff coverage", () => {
+  const services = [
+    { id: "s1", category_id: "c1", subcategory_id: "sub1", service_name: "Pose gel" },
+    { id: "s2", category_id: "c1", subcategory_id: "sub1", service_name: "Manucure" },
+    { id: "s3", category_id: "c2", subcategory_id: "sub2", service_name: "Maquillage" },
+  ];
+  const timing = {} as never;
+
+  it("gives each agent only the services the source lists them on; unlisted services go to everyone", async () => {
+    const { buildNamedAgentDocs } = await import("./account-model");
+    const staff = { "pose gel": ["Kim", "Anne"], maquillage: ["kim"] };
+    const [kim, anne] = buildNamedAgentDocs(["Kim", "Anne"], "o", timing, [1], services, staff);
+    expect(kim.subcategoryServices).toEqual({ sub1: ["s1", "s2"], sub2: ["s3"] });
+    expect(kim.categorySubcategories).toEqual({ c1: ["sub1"], c2: ["sub2"] });
+    expect(anne.subcategoryServices).toEqual({ sub1: ["s1", "s2"] });
+    expect(anne.categorySubcategories).toEqual({ c1: ["sub1"] });
+  });
+
+  it("gives an agent listed on no service every service, so nobody ends up empty", async () => {
+    const { buildNamedAgentDocs } = await import("./account-model");
+    const [lin] = buildNamedAgentDocs(["Lin"], "o", timing, [1], services, { "pose gel": ["Kim"] });
+    expect(lin.subcategoryServices).toEqual({ sub1: ["s1", "s2"], sub2: ["s3"] });
+  });
+
+  it("keeps all-services coverage when no staff map is given", async () => {
+    const { buildNamedAgentDocs } = await import("./account-model");
+    const [kim] = buildNamedAgentDocs(["Kim"], "o", timing, [1], services);
+    expect(kim.subcategoryServices).toEqual({ sub1: ["s1", "s2"], sub2: ["s3"] });
+  });
+});
