@@ -2,8 +2,9 @@ import { GLAURA_PLANS } from "./catalog";
 
 /**
  * Monthly marketing allowances and overage rates, per establishment.
- * Source of truth: goglow-firebase functions/billing/proV2Meters.js
- * (V3 plans map to the V2 meters: salon_solo → solo_v2, salon_v3 → salon_v2).
+ * Source of truth: glaura-onboarding glaura-analytics/app/marketing/retail_meter.py
+ * (V2_LIMITS and RATES), which quotes, reserves and settles marketing sends.
+ * V3 plans map to the V2 meters: salon_solo → solo_v2, salon_v3 → salon_v2.
  * Keep in sync when the billing code changes.
  */
 export type MarketingAllowance = {
