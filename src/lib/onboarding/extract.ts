@@ -890,8 +890,42 @@ export function extractBooksyStaff(html: string): string[] {
   return keepRealStaffNames(raw);
 }
 
+const booksyServiceKey = (name: string) =>
+  name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * Service name (normalized) → Booksy category heading, from the Nuxt
+ * `serviceCategories` list. The JSON-LD offers carry no category, and without
+ * one every service lands with no subcategory — which leaves agents with no
+ * service coverage. Deterministic; empty map when the payload is missing.
+ */
+export function extractBooksyServiceCategories(html: string): Map<string, string> {
+  const payload = readNuxtPayload(html);
+  if (!payload) return new Map();
+  const data = nuxtObject(payload, nuxtObject(payload, 0)?.data);
+  const businessKey = Object.keys(data ?? {}).find((key) => key.startsWith("business:"));
+  const business = businessKey ? nuxtObject(payload, data?.[businessKey]) : null;
+  const categoryRefs = nuxtValue(payload, business?.serviceCategories);
+  if (!Array.isArray(categoryRefs)) return new Map();
+
+  const entries = categoryRefs.flatMap((ref) => {
+    const category = nuxtObject(payload, ref);
+    const categoryName = nuxtValue(payload, category?.name);
+    const serviceRefs = nuxtValue(payload, category?.services);
+    if (typeof categoryName !== "string" || !categoryName.trim() || !Array.isArray(serviceRefs)) return [];
+    return serviceRefs.flatMap((serviceRef) => {
+      const serviceName = nuxtValue(payload, nuxtObject(payload, serviceRef)?.name);
+      const key = typeof serviceName === "string" ? booksyServiceKey(serviceName) : "";
+      return key ? [[key, categoryName.trim()] as const] : [];
+    });
+  });
+  // First category wins when a service name repeats across sections.
+  return entries.reduce((map, [key, name]) => (map.has(key) ? map : new Map(map).set(key, name)), new Map<string, string>());
+}
+
 function parseBooksy($: CheerioAPI, html: string): TrimmedSalonData {
   const biz = findBooksyBusiness($);
+  const categories = extractBooksyServiceCategories(html);
   const services: TrimmedService[] = [];
   for (const offer of biz?.makesOffer ?? []) {
     const name = typeof offer?.name === "string" ? offer.name.trim() : "";
@@ -899,7 +933,7 @@ function parseBooksy($: CheerioAPI, html: string): TrimmedSalonData {
     const priceNum = Number(offer.price);
     services.push({
       name,
-      category: "",
+      category: categories.get(booksyServiceKey(name)) ?? "",
       duration: "",
       price: Number.isFinite(priceNum) && priceNum > 0 ? `${priceNum} €` : "",
       description: "",

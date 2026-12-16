@@ -28,3 +28,22 @@ describe("nationalPhone", () => {
     expect(nationalPhone("+32 470 12 34 56")).toBe("+32 470 12 34 56");
   });
 });
+
+describe("buildServicesPayload", () => {
+  const service = (name: string, subcategory: string) => ({
+    service_name: name,
+    service_details: "",
+    service_price: 20,
+    duration_minutes: 30,
+    subcategory_name: subcategory,
+    category: "Nails",
+  });
+
+  it("gives uncategorized services a default section so agents can cover them", async () => {
+    const { buildServicesPayload, DEFAULT_SUBCATEGORY_NAME } = await import("./account-model");
+    const extract = { services: [service("Pose gel", ""), service("Manucure", "Mains")] } as never;
+    const { payload } = buildServicesPayload(extract, "owner");
+    expect(payload.services.map((s) => s.subcategory_name)).toEqual([DEFAULT_SUBCATEGORY_NAME, "Mains"]);
+    expect(DEFAULT_SUBCATEGORY_NAME.trim()).not.toBe("");
+  });
+});

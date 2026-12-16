@@ -85,3 +85,49 @@ describe("trimHtmlForExtraction (booksy hours)", () => {
     expect(hours).not.toContain("(not found)");
   });
 });
+
+// serviceCategories path (mirrors aimee-beaute): business.serviceCategories[].{name, services[].name}
+const categorized = [
+  ["ShallowReactive", 1], // 0
+  { data: 2 }, // 1
+  { "business:62880": 3 }, // 2
+  { name: 4, serviceCategories: 5, staff: 18 }, // 3
+  "Aimée Beauté", // 4
+  [6, 12], // 5
+  { name: 7, services: 8 }, // 6
+  "Le Gel", // 7
+  [9, 11], // 8
+  { name: 10 }, // 9
+  "Pose gel", // 10
+  { name: 17 }, // 11
+  { name: 13, services: 14 }, // 12
+  "Beauté des mains", // 13
+  [15], // 14
+  { name: 16 }, // 15
+  "Manucure", // 16
+  "  ", // 17 — blank service name, skipped
+  [], // 18
+];
+
+describe("extractBooksyServiceCategories", () => {
+  it("maps each service name to its Booksy category", async () => {
+    const { extractBooksyServiceCategories } = await import("./extract");
+    const map = extractBooksyServiceCategories(page(categorized));
+    expect(map.get("pose gel")).toBe("Le Gel");
+    expect(map.get("manucure")).toBe("Beauté des mains");
+    expect(map.size).toBe(2);
+  });
+
+  it("returns an empty map when there is no payload", async () => {
+    const { extractBooksyServiceCategories } = await import("./extract");
+    expect(extractBooksyServiceCategories("<html></html>").size).toBe(0);
+  });
+});
+
+describe("trimHtmlForExtraction (booksy categories)", () => {
+  it("groups the JSON-LD services under their Booksy category heading", () => {
+    const text = trimHtmlForExtraction(page(categorized), "booksy");
+    expect(text).toContain("## Le Gel\n- Pose gel");
+    expect(text).not.toContain("(uncategorized)");
+  });
+});

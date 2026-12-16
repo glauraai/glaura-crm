@@ -370,6 +370,13 @@ function normServiceKey(value: string): string {
 }
 
 /**
+ * Section for services the source page left uncategorized. The uploader only
+ * sets `subcategory_id` when a name is given, and agents cover services by
+ * subcategory — so an empty name would leave the service bookable by nobody.
+ */
+export const DEFAULT_SUBCATEGORY_NAME = "Prestations";
+
+/**
  * Builds the `uploadServicesFromJSON` payload plus the per-service `variants`
  * patch to apply afterward. Services are emitted in page order (by
  * `subcategory_order`, then original order) so the upload function's
@@ -418,7 +425,7 @@ export function buildServicesPayload(extract: SalonExtract, ownerId: string): Se
       service_details: service.service_details,
       service_price: service.service_price,
       duration_minutes: service.duration_minutes,
-      subcategory_name: service.subcategory_name,
+      subcategory_name: service.subcategory_name.trim() || DEFAULT_SUBCATEGORY_NAME,
       subcategory_description: "",
       category_id: categoryIdForName(service.category),
     };
