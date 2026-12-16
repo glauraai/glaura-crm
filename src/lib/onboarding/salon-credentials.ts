@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { getDb } from "@/lib/firebase-admin";
 import { welcomeEmailValues } from "@/lib/onboarding/welcome-email";
+import { isProviderActive } from "@/lib/admin/providers/list-logic";
 
 /** What the composer preview shows in place of the real credential. */
 const MASKED_PASSWORD = "••••••••";
@@ -91,6 +92,17 @@ export async function fetchCompanyUserName(accountUid: string | null | undefined
     const snapshot = await getDb().collection("userProfile").doc(accountUid).get();
     const value = snapshot.get("companyUserName");
     return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the salon's Glaura account is live (enabled). Null when there is no account or Firestore fails. */
+export async function fetchProviderActive(accountUid: string | null | undefined): Promise<boolean | null> {
+  if (!accountUid) return null;
+  try {
+    const snapshot = await getDb().collection("userProfile").doc(accountUid).get();
+    return snapshot.exists ? isProviderActive({ enable: snapshot.get("enable"), isActive: snapshot.get("isActive") }) : null;
   } catch {
     return null;
   }
