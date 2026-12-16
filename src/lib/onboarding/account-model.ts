@@ -355,6 +355,8 @@ export interface ServicesPayloadWithVariants {
   payload: ServicesPayload;
   /** Keyed by normalized `service_name` → the variant patch to apply post-upload. */
   variantsByServiceName: Record<string, ServiceVariantPatch>;
+  /** Normalized final `service_name` → staff the source lists for it (Booksy). Absent = everyone. */
+  staffByServiceName: Record<string, string[]>;
 }
 
 /** Firestore `variants` max (service_model.dart). */
@@ -368,6 +370,13 @@ function normServiceKey(value: string): string {
     .toLowerCase()
     .replace(/\s+/g, " ");
 }
+
+/**
+ * Section for services the source page left uncategorized. The uploader only
+ * sets `subcategory_id` when a name is given, and agents cover services by
+ * subcategory — so an empty name would leave the service bookable by nobody.
+ */
+export const DEFAULT_SUBCATEGORY_NAME = "Prestations";
 
 /**
  * Builds the `uploadServicesFromJSON` payload plus the per-service `variants`
@@ -392,10 +401,14 @@ export function buildServicesPayload(extract: SalonExtract, ownerId: string): Se
     });
 
   const variantsByServiceName: Record<string, ServiceVariantPatch> = {};
+  const staffByServiceName: Record<string, string[]> = {};
   const names = uniqueServiceNames(ordered.map(({ service }) => service));
 
   const services: ServicePayloadItem[] = ordered.map(({ service: source }, position) => {
     const service = { ...source, service_name: names[position] };
+    if (service.staff_names && service.staff_names.length > 0) {
+      staffByServiceName[normServiceKey(service.service_name)] = service.staff_names;
+    }
     const options = service.options ?? [];
     if (options.length > 0) {
       const basePrice = service.service_price;
@@ -418,13 +431,13 @@ export function buildServicesPayload(extract: SalonExtract, ownerId: string): Se
       service_details: service.service_details,
       service_price: service.service_price,
       duration_minutes: service.duration_minutes,
-      subcategory_name: service.subcategory_name,
+      subcategory_name: service.subcategory_name.trim() || DEFAULT_SUBCATEGORY_NAME,
       subcategory_description: "",
       category_id: categoryIdForName(service.category),
     };
   });
 
-  return { payload: { ownerId, services }, variantsByServiceName };
+  return { payload: { ownerId, services }, variantsByServiceName, staffByServiceName };
 }
 
 /**
@@ -464,6 +477,8 @@ export interface CreatedServiceRef {
   id: string;
   category_id: string;
   subcategory_id: string;
+  /** Needed only to match a per-staff assignment (see `buildNamedAgentDocs`). */
+  service_name?: string;
 }
 
 /** The `createAgent` request body this pipeline sends (see functions/createAgent.js). */
@@ -510,10 +525,30 @@ function buildServiceCoverage(
 }
 
 /**
+ * The services one agent performs. A service with a staff list goes only to
+ * the people on it; one without goes to everyone. An agent on no list at all
+ * keeps every service, so a name mismatch never leaves an agent empty.
+ */
+function servicesForAgent(
+  name: string,
+  services: readonly CreatedServiceRef[],
+  staffByServiceName: Readonly<Record<string, readonly string[]>>,
+): readonly CreatedServiceRef[] {
+  const me = normServiceKey(name);
+  const listed = Object.values(staffByServiceName).some((staff) => staff.some((s) => normServiceKey(s) === me));
+  if (!listed) return services;
+  return services.filter((svc) => {
+    const staff = staffByServiceName[normServiceKey(svc.service_name ?? "")];
+    return !staff || staff.some((s) => normServiceKey(s) === me);
+  });
+}
+
+/**
  * Builds one agent per real practitioner name (from the source page's
- * Collaborateurs), each assigned to ALL of the salon's services. Preferred over
- * `buildAgentDocs` when the extractor found real staff. Names are trimmed and
- * de-duplicated; empty input yields no agents.
+ * Collaborateurs). Each agent gets ALL of the salon's services, unless
+ * `staffByServiceName` (keyed by normalized service name) says who does what
+ * — see `servicesForAgent`. Preferred over `buildAgentDocs` when the extractor
+ * found real staff. Names are trimmed and de-duplicated; empty input yields no agents.
  */
 export function buildNamedAgentDocs(
   names: readonly string[],
@@ -521,8 +556,8 @@ export function buildNamedAgentDocs(
   timing: Timing,
   days: number[],
   services: readonly CreatedServiceRef[],
+  staffByServiceName: Readonly<Record<string, readonly string[]>> = {},
 ): AgentDoc[] {
-  const coverage = buildServiceCoverage(services);
   const unique = Array.from(new Set(names.map((n) => n.trim()).filter((n) => n.length > 0)));
   return unique.map((name) => ({
     ownerId,
@@ -530,7 +565,7 @@ export function buildNamedAgentDocs(
     applyToAllDays: false,
     days,
     timing,
-    ...coverage,
+    ...buildServiceCoverage(servicesForAgent(name, services, staffByServiceName)),
     assignedProfession: "",
   }));
 }

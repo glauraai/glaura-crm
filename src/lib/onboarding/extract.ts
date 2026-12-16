@@ -109,6 +109,8 @@ export type ExtractedService = z.infer<typeof ServiceItemSchema> & {
   options?: ServiceOption[];
   /** 0-based index of this service's subcategory on the page (for stable ordering). */
   subcategory_order?: number;
+  /** Staff the source page lists for this service (Booksy); absent = everyone. */
+  staff_names?: string[];
 };
 
 /** The Haiku output, with services widened to carry deterministic options + order. */
@@ -791,9 +793,9 @@ function parseAcuity(html: string): TrimmedSalonData {
 // Booksy renders its business as schema.org JSON-LD (a *Salon node with
 // `makesOffer`). The JSON-LD survives trimHtmlForExtraction (which keeps
 // application/ld+json), so we read it from the cheerio tree. Offers carry a
-// name + price but NO duration (durations live only in the Nuxt payload's
-// reference-encoded blob) — we leave duration blank and let Haiku/create-account
-// default it. Salon name, address, geo and photos come from the same node.
+// name + price only; sections, durations and staff come from the Nuxt payload
+// (see extractBooksyServiceDetails). Salon name, address, geo and photos come
+// from the same node.
 
 type BooksyOffer = { name?: string; price?: number | string; priceCurrency?: string; image?: string };
 type BooksyBusiness = {
@@ -890,17 +892,146 @@ export function extractBooksyStaff(html: string): string[] {
   return keepRealStaffNames(raw);
 }
 
+const booksyServiceKey = (name: string) =>
+  name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+
+/** One service as Booksy lists it in its Nuxt `serviceCategories`, in page order. */
+export type BooksyServiceDetail = {
+  /** Normalized service name (see `booksyServiceKey`). */
+  key: string;
+  /** The Booksy section heading the service sits under. */
+  category: string;
+  /** Duration of the service's first variant (its default option); null when absent. */
+  durationMinutes: number | null;
+  /** Staff names that can perform any of the service's variants, in staff-list order. */
+  staff: string[];
+};
+
+/** Booksy staffer id → name, for people only ("R" = resources). */
+function booksyStaffById(payload: readonly unknown[], business: Record<string, unknown> | null): Map<unknown, string> {
+  const refs = nuxtValue(payload, business?.staff);
+  if (!Array.isArray(refs)) return new Map();
+  return new Map(
+    refs.flatMap((ref) => {
+      const staffer = nuxtObject(payload, ref);
+      const name = nuxtValue(payload, staffer?.name);
+      const type = nuxtValue(payload, staffer?.type);
+      return typeof name === "string" && name.trim() && (type === undefined || type === "S")
+        ? [[nuxtValue(payload, staffer?.id), name.trim()] as const]
+        : [];
+    }),
+  );
+}
+
+/** The service's first-variant duration and the staff across all its variants. */
+function booksyVariantDetails(
+  payload: readonly unknown[],
+  service: Record<string, unknown> | null,
+  staffById: ReadonlyMap<unknown, string>,
+): Pick<BooksyServiceDetail, "durationMinutes" | "staff"> {
+  const variantRefs = nuxtValue(payload, service?.variants);
+  const variants = Array.isArray(variantRefs) ? variantRefs.map((ref) => nuxtObject(payload, ref)) : [];
+  const duration = nuxtValue(payload, variants[0]?.duration);
+  const stafferIds = new Set(
+    variants.flatMap((variant) => {
+      const ids = nuxtValue(payload, variant?.stafferId);
+      return Array.isArray(ids) ? ids.map((id) => nuxtValue(payload, id)) : [];
+    }),
+  );
+  return {
+    durationMinutes: typeof duration === "number" && duration > 0 ? duration : null,
+    staff: [...staffById].filter(([id]) => stafferIds.has(id)).map(([, name]) => name),
+  };
+}
+
+/**
+ * Every service from the Booksy Nuxt `serviceCategories`, in page order, with
+ * its section, default duration and staff. The JSON-LD offers carry none of
+ * these: without a section the service gets no subcategory (so no agent covers
+ * it), and without a duration it can't be booked. Deterministic; [] when the
+ * payload is missing.
+ */
+export function extractBooksyServiceDetails(html: string): BooksyServiceDetail[] {
+  const payload = readNuxtPayload(html);
+  if (!payload) return [];
+  const data = nuxtObject(payload, nuxtObject(payload, 0)?.data);
+  const businessKey = Object.keys(data ?? {}).find((key) => key.startsWith("business:"));
+  const business = businessKey ? nuxtObject(payload, data?.[businessKey]) : null;
+  const categoryRefs = nuxtValue(payload, business?.serviceCategories);
+  if (!Array.isArray(categoryRefs)) return [];
+  const staffById = booksyStaffById(payload, business);
+
+  return categoryRefs.flatMap((ref) => {
+    const category = nuxtObject(payload, ref);
+    const categoryName = nuxtValue(payload, category?.name);
+    const serviceRefs = nuxtValue(payload, category?.services);
+    if (typeof categoryName !== "string" || !categoryName.trim() || !Array.isArray(serviceRefs)) return [];
+    return serviceRefs.flatMap((serviceRef) => {
+      const service = nuxtObject(payload, serviceRef);
+      const serviceName = nuxtValue(payload, service?.name);
+      const key = typeof serviceName === "string" ? booksyServiceKey(serviceName) : "";
+      if (!key) return [];
+      return [{ key, category: categoryName.trim(), ...booksyVariantDetails(payload, service, staffById) }];
+    });
+  });
+}
+
+/**
+ * Pairs each JSON-LD offer name with its Booksy detail. A name listed in two
+ * sections (e.g. the same polish on hands and feet) takes the next unused entry.
+ */
+function matchBooksyDetails(names: readonly string[], details: readonly BooksyServiceDetail[]): (BooksyServiceDetail | undefined)[] {
+  const used = new Set<number>();
+  return names.map((name) => {
+    const key = booksyServiceKey(name);
+    const index = details.findIndex((detail, i) => !used.has(i) && detail.key === key);
+    if (index < 0) return details.find((detail) => detail.key === key);
+    used.add(index);
+    return details[index];
+  });
+}
+
+/**
+ * Applies the deterministic Booksy durations and staff onto the Haiku services,
+ * matched by (name, section). Durations from Booksy win over the model's;
+ * services Booksy doesn't list are returned unchanged.
+ */
+export function mergeBooksyDetails(parsed: SalonExtract, html: string): SalonExtract {
+  const details = extractBooksyServiceDetails(html);
+  if (details.length === 0) return parsed;
+  const used = new Set<number>();
+  const services = parsed.services.map((service) => {
+    const key = booksyServiceKey(service.service_name);
+    const section = booksyServiceKey(service.subcategory_name);
+    const pick = (match: (d: BooksyServiceDetail) => boolean) =>
+      details.findIndex((detail, i) => !used.has(i) && detail.key === key && match(detail));
+    const exact = pick((detail) => booksyServiceKey(detail.category) === section);
+    const index = exact >= 0 ? exact : pick(() => true);
+    if (index < 0) return service;
+    used.add(index);
+    const detail = details[index];
+    return {
+      ...service,
+      ...(detail.durationMinutes ? { duration_minutes: detail.durationMinutes } : {}),
+      ...(detail.staff.length > 0 ? { staff_names: detail.staff } : {}),
+    };
+  });
+  return { ...parsed, services };
+}
+
 function parseBooksy($: CheerioAPI, html: string): TrimmedSalonData {
   const biz = findBooksyBusiness($);
+  const offers = (biz?.makesOffer ?? []).filter((offer) => typeof offer?.name === "string" && offer.name.trim());
+  const details = matchBooksyDetails(offers.map((offer) => (offer.name as string).trim()), extractBooksyServiceDetails(html));
   const services: TrimmedService[] = [];
-  for (const offer of biz?.makesOffer ?? []) {
-    const name = typeof offer?.name === "string" ? offer.name.trim() : "";
-    if (!name) continue;
+  for (const [i, offer] of offers.entries()) {
+    const name = (offer.name as string).trim();
+    const detail = details[i];
     const priceNum = Number(offer.price);
     services.push({
       name,
-      category: "",
-      duration: "",
+      category: detail?.category ?? "",
+      duration: detail?.durationMinutes ? `${detail.durationMinutes} min` : "",
       price: Number.isFinite(priceNum) && priceNum > 0 ? `${priceNum} €` : "",
       description: "",
     });
@@ -1271,7 +1402,8 @@ export async function extractSalon(
   // deterministically from the page — authoritative over the model.
   const deterministicStaff = (sourceType === "acuity" || sourceType === "booksy") && data.staff.length > 0;
   const parsed = deterministicStaff ? { ...base, staff: data.staff } : base;
-  return sourceType === "planity" ? mergePlanityOptions(parsed, html) : parsed;
+  if (sourceType === "planity") return mergePlanityOptions(parsed, html);
+  return sourceType === "booksy" ? mergeBooksyDetails(parsed, html) : parsed;
 }
 
 /**

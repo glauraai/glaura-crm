@@ -85,3 +85,109 @@ describe("trimHtmlForExtraction (booksy hours)", () => {
     expect(hours).not.toContain("(not found)");
   });
 });
+
+/** Minimal devalue encoder: every object/array member becomes an index into the flat array. */
+function devalue(root: unknown): unknown[] {
+  const out: unknown[] = [];
+  const put = (value: unknown): number => {
+    const index = out.length;
+    out.push(null);
+    if (Array.isArray(value)) out[index] = value.map(put);
+    else if (value && typeof value === "object")
+      out[index] = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, put(v)]));
+    else out[index] = value;
+    return index;
+  };
+  put(root);
+  return out;
+}
+
+// Mirrors aimee-beaute: business.serviceCategories[].services[].variants[].{duration, stafferId}
+const variant = (duration: number, stafferId: number[]) => ({ duration, stafferId });
+const categorized = devalue({
+  data: {
+    "business:62880": {
+      name: "Aimée Beauté",
+      staff: [
+        { id: 1, name: "Kim", type: "S" },
+        { id: 2, name: "Anne", type: "S" },
+      ],
+      serviceCategories: [
+        {
+          name: "Le Gel",
+          services: [
+            { name: "Pose gel", variants: [variant(80, [1]), variant(90, [1, 2])] },
+            { name: "  ", variants: [] },
+          ],
+        },
+        {
+          name: "Beauté des mains",
+          services: [
+            { name: "Manucure", variants: [variant(30, [2, 99])] },
+            { name: "Pose gel", variants: [variant(45, [2])] },
+          ],
+        },
+      ],
+    },
+  },
+});
+
+const categorizedPage = (offers: string[]) =>
+  page(categorized).replace(
+    /"makesOffer":\[[^\]]*\]/,
+    `"makesOffer":${JSON.stringify(offers.map((name) => ({ name, price: 30 })))}`,
+  );
+
+describe("extractBooksyServiceDetails", () => {
+  it("lists each service with its Booksy section, first-variant duration and staff names", async () => {
+    const { extractBooksyServiceDetails } = await import("./extract");
+    expect(extractBooksyServiceDetails(page(categorized))).toEqual([
+      { key: "pose gel", category: "Le Gel", durationMinutes: 80, staff: ["Kim", "Anne"] },
+      { key: "manucure", category: "Beauté des mains", durationMinutes: 30, staff: ["Anne"] },
+      { key: "pose gel", category: "Beauté des mains", durationMinutes: 45, staff: ["Anne"] },
+    ]);
+  });
+
+  it("returns [] when there is no payload", async () => {
+    const { extractBooksyServiceDetails } = await import("./extract");
+    expect(extractBooksyServiceDetails("<html></html>")).toEqual([]);
+  });
+});
+
+describe("trimHtmlForExtraction (booksy categories)", () => {
+  it("groups the JSON-LD services under their Booksy section, with durations", () => {
+    const text = trimHtmlForExtraction(categorizedPage(["Pose gel", "Manucure"]), "booksy");
+    expect(text).toContain("## Le Gel\n- Pose gel | duration: 80 min");
+    expect(text).toContain("## Beauté des mains\n- Manucure | duration: 30 min");
+    expect(text).not.toContain("(uncategorized)");
+  });
+
+  it("gives a repeated offer name the next Booksy entry, not the first one again", () => {
+    const text = trimHtmlForExtraction(categorizedPage(["Pose gel", "Manucure", "Pose gel"]), "booksy");
+    expect(text).toContain("## Beauté des mains\n- Manucure | duration: 30 min | price: 30 €\n- Pose gel | duration: 45 min");
+  });
+});
+
+describe("mergeBooksyDetails", () => {
+  const service = (service_name: string, subcategory_name: string, duration_minutes: number | null) => ({
+    service_name,
+    subcategory_name,
+    category: "Nails" as const,
+    service_details: "",
+    service_price: 30,
+    duration_minutes,
+  });
+
+  it("sets the Booksy duration and staff on each service, matched by name and section", async () => {
+    const { mergeBooksyDetails } = await import("./extract");
+    const extract = {
+      services: [service("Pose gel", "Le Gel", null), service("Pose gel", "Beauté des mains", 0), service("Inconnu", "", 20)],
+    } as never;
+    const merged = mergeBooksyDetails(extract, page(categorized));
+    expect(merged.services.map((s) => [s.duration_minutes, s.staff_names])).toEqual([
+      [80, ["Kim", "Anne"]],
+      [45, ["Anne"]],
+      [20, undefined],
+    ]);
+  });
+});
