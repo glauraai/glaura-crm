@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ admin: vi.fn(), conversation: vi.fn(), update: vi.fn(), queue: vi.fn(), latest: vi.fn(), qualify: vi.fn(), persist: vi.fn(), transaction: vi.fn(), user: vi.fn(), config: vi.fn(), request: vi.fn(), store: vi.fn() }));
-vi.mock("@/lib/access", () => ({ requireInstagramAdmin: mocks.admin }));
+vi.mock("@/lib/access", () => ({ requireInstagramAdmin: mocks.admin, requireMember: mocks.admin }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, user: { findFirst: mocks.user }, instagramConversation: { findUniqueOrThrow: mocks.conversation, update: mocks.update } } }));
 vi.mock("./client", () => ({ inboxConfig: mocks.config, metaRequest: mocks.request }));
 vi.mock("./store", () => ({ storeInstagramMessage: mocks.store }));
@@ -26,7 +26,7 @@ afterEach(() => vi.useRealTimers());
 it("sends an admin reply through the existing connection and stores the returned message", async () => {
   await expect(replyInstagram(form())).rejects.toThrow("/instagram?conversation=glaura-ig%3Acontact");
   expect(mocks.request).toHaveBeenCalledWith("glaura-ig/messages", { method: "POST", body: { recipient: { id: "contact" }, message: { text: "Bonjour !" } } }, config);
-  expect(mocks.store).toHaveBeenCalledWith("glaura-ig", { id: "sent-id", participantId: "contact", incoming: false, text: "Bonjour !", sentAt: new Date() });
+  expect(mocks.store).toHaveBeenCalledWith("glaura-ig", { id: "sent-id", participantId: "contact", incoming: false, text: "Bonjour !", sentAt: new Date() }, { providerKey: null, ownerUserId: null });
 });
 it("rejects unauthorized users before reading a conversation or contacting Meta", async () => {
   mocks.admin.mockRejectedValue(new Error("Forbidden"));

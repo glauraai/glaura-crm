@@ -1,7 +1,8 @@
 import { reportSyncProgress, type SyncOptions } from "./progress";
 import { Timestamp } from "firebase-admin/firestore";
 import { getDb } from "@/lib/firebase-admin";
-import { inboxConfig } from "./client";
+import { prisma } from "@/lib/db";
+import { inboxConfig, type InboxConfig } from "./client";
 import { storeInstagramMessage, type StoredMessage } from "./store";
 
 export function firebaseMessage(id: string, participantId: string, thread: Record<string, unknown>, data: Record<string, unknown>): StoredMessage | null {
@@ -18,11 +19,13 @@ export function firebaseMessage(id: string, participantId: string, thread: Recor
   };
 }
 
-export async function syncFirebaseInbox(since?: Date, options: SyncOptions = {}) {
-  if (!process.env.CRM_INSTAGRAM_PROVIDER_ID) return { messages: 0 };
-  const config = await inboxConfig();
-  if (!config?.providerId) return { messages: 0 };
-  const collection = getDb().collection("instagram_threads").doc(config.providerId).collection("threads");
+type Since = Date | ReadonlyMap<string, Date> | undefined;
+const MAIN = "main";
+const sinceFor = (since: Since, key: string) => since instanceof Map ? since.get(key) : since instanceof Date ? since : undefined;
+
+async function syncAccountThreads(config: InboxConfig, since: Date | undefined, options: SyncOptions) {
+  const owner = { providerKey: config.providerKey ?? null, ownerUserId: config.ownerUserId ?? null };
+  const collection = getDb().collection("instagram_threads").doc(config.providerId!).collection("threads");
   const query = since ? collection.where("updatedAt", ">=", Timestamp.fromDate(since)) : collection;
   let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
   let count = 0;
@@ -40,7 +43,7 @@ export async function syncFirebaseInbox(since?: Date, options: SyncOptions = {})
       for (const doc of messages.docs) {
         options.signal?.throwIfAborted();
         const message = firebaseMessage(doc.id, thread.id, metadata, doc.data());
-        if (message) { await storeInstagramMessage(config.accountId, message); count++; }
+        if (message) { await storeInstagramMessage(config.accountId, message, owner); count++; }
       }
       conversations++;
       await reportSyncProgress(options, { stage: "FIREBASE", conversations, messages: count });
@@ -48,20 +51,50 @@ export async function syncFirebaseInbox(since?: Date, options: SyncOptions = {})
     cursor = threads.docs.at(-1);
     if (threads.size < 50) break;
   }
-  return { messages: count };
+  return count;
+}
+
+// Main account first, then every active rep account. A failing rep account is recorded on its row and skipped.
+export async function syncFirebaseInbox(since?: Since, options: SyncOptions = {}) {
+  const mainKey = process.env.CRM_INSTAGRAM_PROVIDER_ID?.trim();
+  const reps = (await prisma.instagramAccount.findMany({ where: { status: "active" } })).filter(a => a.providerKey !== mainKey);
+  const targets = [...(mainKey ? [{ key: MAIN, providerKey: undefined, accountRowId: undefined }] : []), ...reps.map(a => ({ key: a.providerKey, providerKey: a.providerKey, accountRowId: a.id }))];
+  const synced: string[] = [];
+  let messages = 0;
+  let mainError: unknown;
+  for (const target of targets) {
+    try {
+      const config = await inboxConfig(target.providerKey);
+      if (!config?.providerId) {
+        if (!target.accountRowId) continue; // main account not configured: nothing to sync
+        throw new Error("Connexion Instagram indisponible.");
+      }
+      messages += await syncAccountThreads(config, sinceFor(since, target.key), options);
+      synced.push(target.key);
+      if (target.accountRowId) await prisma.instagramAccount.update({ where: { id: target.accountRowId }, data: { lastSyncAt: new Date(), lastError: null } });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      if (!target.accountRowId) { mainError = error; continue; }
+      await prisma.instagramAccount.update({ where: { id: target.accountRowId }, data: { lastError: "Synchronisation impossible. Reconnecte ton Instagram si le problème persiste." } });
+    }
+  }
+  if (mainError) throw mainError;
+  return { messages, synced };
 }
 
 // Use the existing service process and webhook instead of registering a second
 // Meta subscriber. One poll at a time, and failed polls retain the watermark.
 export function startFirebaseInboxSync() {
-  if (!process.env.CRM_INSTAGRAM_PROVIDER_ID) return () => {};
   let running = false;
-  let since: Date | undefined;
+  let since: ReadonlyMap<string, Date> = new Map();
   const poll = async () => {
     if (running) return;
     running = true;
     const startedAt = new Date(Date.now() - 5000);
-    try { await syncFirebaseInbox(since); since = startedAt; }
+    try {
+      const { synced } = await syncFirebaseInbox(since);
+      since = new Map([...since, ...synced.map(key => [key, startedAt] as const)]); // per-account watermark
+    }
     catch { console.error("Synchronisation de la messagerie Firebase temporairement indisponible."); }
     finally { running = false; }
   };

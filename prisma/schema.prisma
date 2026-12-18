@@ -254,6 +254,8 @@ model User {
   callEvaluations         CallEvaluation[]
   objectionRecords        ObjectionRecord[]
   salonViews              SalonView[]
+  instagramAccount        InstagramAccount?
+  instagramConversations  InstagramConversation[] @relation("InstagramConversationOwner")
 }
 
 model Salon {
@@ -799,12 +801,36 @@ model InstagramConversation {
   qualificationPending Boolean @default(false)
   qualificationStartedAt DateTime?
   qualificationError String?
+  // null = main Glaura account; otherwise the rep who connected the account (providerKey "crm_<userId>").
+  ownerUserId   String?
+  owner         User? @relation("InstagramConversationOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  providerKey   String?
   messages      InstagramMessage[]
   outreach      OutreachSequence?
   commentReplies CommentReply[]
 
   @@index([salonId])
   @@index([lastMessageAt])
+  @@index([ownerUserId])
+  @@index([providerKey])
+}
+
+// A rep's own Instagram professional account. Tokens live in Firestore (instagramCredentials/<providerKey>), never here.
+model InstagramAccount {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  providerKey    String    @unique
+  igBusinessId   String    @unique
+  instagramUserId String
+  username       String
+  scopes         String[]
+  status         String    @default("active") // active | invalid | disconnected
+  tokenExpiresAt DateTime?
+  connectedAt    DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  lastSyncAt     DateTime?
+  lastError      String?
 }
 
 model InstagramMessage {

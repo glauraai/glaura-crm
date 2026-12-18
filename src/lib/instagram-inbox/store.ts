@@ -2,10 +2,13 @@ import { qualificationHash } from "./qualification";
 import { prisma } from "@/lib/db";
 
 export type StoredMessage = { id: string; participantId: string; username?: string; incoming: boolean; text: string; sentAt: Date };
-export async function storeInstagramMessage(accountId: string, message: StoredMessage) {
+// Which account a conversation belongs to. Omit to leave it unchanged; null/null = main Glaura account.
+export type ConversationOwner = { providerKey?: string | null; ownerUserId?: string | null };
+const ownerData = (owner: ConversationOwner) => "providerKey" in owner ? { providerKey: owner.providerKey ?? null, ownerUserId: owner.ownerUserId ?? null } : {};
+export async function storeInstagramMessage(accountId: string, message: StoredMessage, owner: ConversationOwner = {}) {
   const id = `${accountId}:${message.participantId}`;
   await prisma.$transaction(async tx => {
-    const conversation = await tx.instagramConversation.upsert({ where: { id }, create: { id, participantId: message.participantId, username: message.username, lastMessageAt: message.sentAt, lastInboundAt: message.incoming ? message.sentAt : null, qualificationPending: message.incoming && message.sentAt.getTime() > Date.now() - 30 * 86400000 }, update: { ...(message.username ? { username: message.username } : {}) } });
+    const conversation = await tx.instagramConversation.upsert({ where: { id }, create: { id, participantId: message.participantId, ...ownerData(owner), username: message.username, lastMessageAt: message.sentAt, lastInboundAt: message.incoming ? message.sentAt : null, qualificationPending: message.incoming && message.sentAt.getTime() > Date.now() - 30 * 86400000 }, update: { ...ownerData(owner), ...(message.username ? { username: message.username } : {}) } });
     await tx.instagramMessage.upsert({ where: { id: message.id }, create: { id: message.id, conversationId: id, incoming: message.incoming, text: message.text, sentAt: message.sentAt }, update: { text: message.text } });
     const newer = await tx.instagramConversation.updateMany({ where: { id, lastMessageAt: { lt: message.sentAt } }, data: { lastMessageAt: message.sentAt, ...(message.incoming ? { resolvedAt: null, waitingAt: null } : {}) } });
     void newer;
