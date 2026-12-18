@@ -83,17 +83,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.role = u.role;
       }
       if (!token.uid) return null;
-      const member = await prisma.user.findUnique({ where: { id: token.uid as string }, select: { active: true, role: true, email: true, accessGrantedAt: true } });
+      const member = await prisma.user.findUnique({ where: { id: token.uid as string }, select: { active: true, role: true, email: true, accessGrantedAt: true, outboundAccess: true } });
       if (!member?.active) return null;
       const approved = isApprovedMember(member.email.toLowerCase(), member) || (isDev && member.email === "dev@glaura.fr");
       if (!approved) return null;
       token.role = member.role;
+      token.outboundAccess = member.outboundAccess;
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.uid as string;
         session.user.role = token.role as string;
+        session.user.outboundAccess = token.outboundAccess === true;
       }
       if (token.role === "ADMIN") await applyViewAs(session, token.uid as string);
       return session;
@@ -113,7 +115,7 @@ async function applyViewAs(session: Session, adminId: string) {
   }
   const payload = verifyViewAs(raw, secret);
   if (!payload) return;
-  const target = await prisma.user.findUnique({ where: { id: payload.targetId }, select: { id: true, email: true, name: true, image: true, role: true, active: true } });
+  const target = await prisma.user.findUnique({ where: { id: payload.targetId }, select: { id: true, email: true, name: true, image: true, role: true, active: true, outboundAccess: true } });
   if (!target || !canImpersonate({ id: adminId, role: "ADMIN" }, target)) return;
   session.impersonator = { id: adminId, email: session.user.email, name: session.user.name };
   session.user.id = target.id;
@@ -121,4 +123,5 @@ async function applyViewAs(session: Session, adminId: string) {
   session.user.name = target.name;
   session.user.image = target.image;
   session.user.role = target.role;
+  session.user.outboundAccess = target.outboundAccess;
 }

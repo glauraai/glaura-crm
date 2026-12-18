@@ -227,6 +227,7 @@ model User {
   accessGrantedAt DateTime? // explicit approval from the team administration
   bookingUrl      String? // personal demo calendar, used by the outreach /demo/<token> redirect
   isFounder       Boolean   @default(false) // receives S-tier accounts from the tier router
+  outboundAccess  Boolean   @default(false) // sales rep allowed on /outbound (assisted IG DMs) without manager rights
 
   tasks             SalesTask[]
   assignedProspects Prospect[]      @relation("ProspectOwner")

@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "outboundAccess" BOOLEAN NOT NULL DEFAULT false;
