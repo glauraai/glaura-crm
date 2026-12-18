@@ -23,7 +23,7 @@ export function conversationWhere(sp: Params, now = new Date()): Prisma.Instagra
 // Whitelist internal inbox parameters so links and action redirects preserve the view.
 export function inboxHref(sp: Params, changes: Record<string, string | null> = {}) {
   const params = new URLSearchParams();
-  for (const key of ["view", "filter", "status", "temperature", "owner", "page", "conversation", "q"]) {
+  for (const key of ["view", "filter", "status", "temperature", "owner", "account", "page", "conversation", "q"]) {
     const value = key in changes ? changes[key] : sp[key];
     if (value) params.set(key, value);
   }

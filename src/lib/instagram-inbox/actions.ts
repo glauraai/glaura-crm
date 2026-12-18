@@ -1,6 +1,7 @@
 "use server";
 import { z } from "zod";
-import { requireInstagramAdmin } from "@/lib/access";
+import { requireInstagramAdmin, requireMember } from "@/lib/access";
+import { canAccessConversation } from "./scope";
 import { prisma } from "@/lib/db";
 import { latestIncoming, queueLeadQualification, requireLatestIncoming, persistQualification } from "./qualification-jobs";
 import { currentQualification, temperatureSchema } from "./qualification";
@@ -15,11 +16,11 @@ import { normalizeInstagramHandle } from "@/lib/instagram";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-async function inboxAction(fd: FormData, work: (id: string) => Promise<void>) {
-  await requireInstagramAdmin();
+async function inboxAction(fd: FormData, work: (id: string, user: Awaited<ReturnType<typeof requireMember>>) => Promise<void>, authorize = requireInstagramAdmin) {
+  const user = await authorize();
   const id = typeof fd.get("conversationId") === "string" ? String(fd.get("conversationId")) : "";
   let error: string | null = null;
-  try { await work(id); } catch (e) { error = e instanceof z.ZodError ? "Vérifiez les champs du formulaire." : e instanceof Error ? e.message : "Opération impossible."; }
+  try { await work(id, user); } catch (e) { error = e instanceof z.ZodError ? "Vérifiez les champs du formulaire." : e instanceof Error ? e.message : "Opération impossible."; }
   revalidatePath("/instagram"); revalidatePath("/taches"); revalidatePath("/salons");
   const location = inboxHref(Object.fromEntries(new URLSearchParams(String(fd.get("returnQuery") || ""))), { conversation: id });
   redirect(`${location}${error ? `${location.includes("?") ? "&" : "?"}error=${encodeURIComponent(error)}` : ""}`);
@@ -31,16 +32,18 @@ export async function syncInstagramInbox(fd: FormData) {
   });
 }
 
+// Open to every member: a rep can only answer conversations of their own account (or of salons assigned to them).
 export async function replyInstagram(fd: FormData) {
-  return inboxAction(fd, async id => {
+  return inboxAction(fd, async (id, user) => {
     const text = z.string().trim().min(1).max(1000).parse(fd.get("text"));
-    const conversation = await prisma.instagramConversation.findUniqueOrThrow({ where: { id } });
+    const conversation = await prisma.instagramConversation.findUniqueOrThrow({ where: { id }, include: { salon: { select: { assignedToId: true } } } });
+    if (!canAccessConversation(user, conversation)) throw new Error("Accès refusé à cette conversation Instagram.");
     if (!instagramReplyAllowed(conversation.lastInboundAt)) throw new Error("La fenêtre de réponse de 24 heures est fermée. Consultez Instagram pour les autres possibilités de réponse.");
-    const config = await inboxConfig();
+    const config = await inboxConfig(conversation.providerKey);
     if (!config) throw new Error("Connexion non configurée.");
     const sent = await metaRequest<{ message_id: string }>(`${config.accountId}/messages`, { method: "POST", body: { recipient: { id: conversation.participantId }, message: { text } } }, config);
-    await storeInstagramMessage(config.accountId, { id: sent.message_id, participantId: conversation.participantId, incoming: false, text, sentAt: new Date() });
-  });
+    await storeInstagramMessage(config.accountId, { id: sent.message_id, participantId: conversation.participantId, incoming: false, text, sentAt: new Date() }, { providerKey: config.providerKey ?? null, ownerUserId: config.ownerUserId ?? null });
+  }, requireMember);
 }
 
 export async function linkInstagramSalon(fd: FormData) {

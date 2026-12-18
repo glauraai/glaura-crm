@@ -21,7 +21,9 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
     ["/remuneration", manager ? "Commissions & Paie" : "Ma rémunération", "◈"],
     ["/playbook", "Playbook", "☰"],
     ["/liens", "Liens utiles", "⧉"],
-    ...(canAccessInstagram(user) ? [["/instagram", "Messagerie Instagram", "◎"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] : canAccessOutbound(user) ? [["/outbound", "Outbound Insta", "➤"]] : []),
+    ["/instagram", "Messagerie Instagram", "◎"],
+    ["/instagram/compte", "Mon Instagram", "@"],
+    ...(canAccessInstagram(user) ? [["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] : canAccessOutbound(user) ? [["/outbound", "Outbound Insta", "➤"]] : []),
     ...(manager ? [["/modeles", "Modèles d’email", "✉"]] : []),
     ...(admin ? [["/onboarding", "Création de comptes salons", "↗"], ["/administration", "Équipe et accès", "⚙"], ["/admin", "Revenus & plateforme", "⌘"]] : []),
   ] as NavLink[];
@@ -38,7 +40,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
       ["/tarifs", "Tarifs & Paiement", "€"],
       ["/remuneration", "Commissions & Paie", "◈"],
     ] },
-    { title: "Instagram", links: canAccessInstagram(user) ? [["/instagram", "Messagerie Instagram", "◎"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] : [] },
+    { title: "Instagram", links: [["/instagram", "Messagerie Instagram", "◎"], ["/instagram/compte", "Mon Instagram", "@"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] },
     { title: "Ressources", links: [
       ["/playbook", "Playbook", "☰"],
       ["/liens", "Liens utiles", "⧉"],
