@@ -5,6 +5,7 @@ declare module "next-auth" {
     user: {
       id: string;
       role: string;
+      outboundAccess?: boolean;
       name?: string | null;
       email?: string | null;
       image?: string | null;
@@ -18,5 +19,6 @@ declare module "next-auth/jwt" {
   interface JWT {
     uid?: string;
     role?: string;
+    outboundAccess?: boolean;
   }
 }

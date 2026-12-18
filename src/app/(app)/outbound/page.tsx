@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireInstagramAdmin } from "@/lib/access";
+import { canAccessInstagram, requireOutboundAccess } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { frenchDate } from "@/lib/crm-format";
 import { countSentToday, getConfig, getOutboundQueue, getRecentReplies } from "@/lib/gtm/ig-outbound";
@@ -13,7 +13,7 @@ const REASONS: [string, string][] = [["MAUVAIS_COMPTE", "Mauvais compte"], ["DEJ
 const MAX_QUEUE = 30;
 
 export default async function OutboundPage() {
-  await requireInstagramAdmin();
+  const me = await requireOutboundAccess();
   const [{ cap }, sentToday] = await Promise.all([getConfig(), countSentToday()]);
   const remaining = Math.max(0, cap - sentToday);
   const [queue, sent, replied, recent] = await Promise.all([
@@ -56,7 +56,7 @@ export default async function OutboundPage() {
         <ul className="mt-3 divide-y divide-slate-100 text-sm">{recent.map(r => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
           <span className="font-medium text-slate-900">{r.prospect.name}</span>
           <span className="text-slate-500">{r.repliedAt ? frenchDate(r.repliedAt, true) : ""} · {r.prospect.assignedTo?.name ?? r.prospect.assignedTo?.email ?? "Non attribué"}</span>
-          {r.conversationId && <Link href={`/instagram?conversation=${encodeURIComponent(r.conversationId)}`} className="font-medium text-rose-700">Ouvrir la conversation</Link>}
+          {r.conversationId && canAccessInstagram(me) && <Link href={`/instagram?conversation=${encodeURIComponent(r.conversationId)}`} className="font-medium text-rose-700">Ouvrir la conversation</Link>}
         </li>)}</ul>}
     </section>
   </div>;

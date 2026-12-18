@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("REDIRECT_LOGIN"); } }));
-import { canAccessInstagram, prospectScope, requireAdmin, requireInstagramAdmin, requireManager, requireMember } from "./access";
+import { canAccessInstagram, canAccessOutbound, prospectScope, requireAdmin, requireInstagramAdmin, requireManager, requireMember, requireOutboundAccess } from "./access";
 
 beforeEach(() => { vi.unstubAllEnvs(); mocks.auth.mockReset(); });
 describe("CRM access boundaries (ADMIN / MANAGER / COMMERCIAL)", () => {
@@ -24,6 +24,16 @@ describe("CRM access boundaries (ADMIN / MANAGER / COMMERCIAL)", () => {
     expect(canAccessInstagram({ role: "MANAGER", email: "fode.sylla@glaura.fr" })).toBe(true);
     expect(canAccessInstagram({ role: "ADMIN", email: "admin@glaura.fr" })).toBe(true);
     expect(canAccessInstagram({ role: "COMMERCIAL", email: "simone@glaura.fr" })).toBe(false);
+  });
+  it("opens /outbound to managers and to sales reps flagged outboundAccess only", async () => {
+    expect(canAccessOutbound({ role: "MANAGER" })).toBe(true);
+    expect(canAccessOutbound({ role: "COMMERCIAL" })).toBe(false);
+    expect(canAccessOutbound({ role: "COMMERCIAL", outboundAccess: true })).toBe(true);
+    mocks.auth.mockResolvedValue({ user: { id: "tiago", role: "COMMERCIAL", outboundAccess: true } });
+    await expect(requireOutboundAccess()).resolves.toMatchObject({ id: "tiago" });
+    await expect(requireInstagramAdmin()).rejects.toThrow("management");
+    mocks.auth.mockResolvedValue({ user: { id: "sales", role: "COMMERCIAL" } });
+    await expect(requireOutboundAccess()).rejects.toThrow("Outbound");
   });
   it("scopes sales to direct assignments and legacy rounds while giving MANAGER and ADMIN team-wide scope", () => {
     expect(prospectScope({ id: "rep", role: "COMMERCIAL" })).toEqual({ OR: [{ assignedToId: "rep" }, { assignedToId: null, tournee: { assignedToId: "rep" } }] });

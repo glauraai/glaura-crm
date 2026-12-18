@@ -33,7 +33,7 @@ export async function replySalonInstagram(fd: FormData) {
       throw new Error("La fenêtre de réponse Meta de 24 heures est fermée.");
     }
 
-    const config = await inboxConfig();
+    const config = await inboxConfig(conversation.providerKey);
     if (!config) throw new Error("Connexion Instagram non configurée sur le serveur.");
 
     const sent = await metaRequest<{ message_id: string }>(
@@ -48,7 +48,7 @@ export async function replySalonInstagram(fd: FormData) {
       incoming: false,
       text,
       sentAt: new Date(),
-    });
+    }, { providerKey: config.providerKey ?? null, ownerUserId: config.ownerUserId ?? null });
     await prisma.instagramMessage.updateMany({
       where: { id: sent.message_id },
       data: { sentByUserId: user.id },

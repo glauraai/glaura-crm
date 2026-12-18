@@ -1,14 +1,14 @@
 "use server";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireInstagramAdmin } from "@/lib/access";
+import { requireAdmin, requireOutboundAccess } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { countSentToday, findValidCandidate, getConfig } from "./ig-outbound";
 
 const SKIP_REASONS = ["MAUVAIS_COMPTE", "DEJA_CLIENT", "FERME", "AUTRE"] as const;
 
 export async function markDmSent(fd: FormData) {
-  const me = await requireInstagramAdmin();
+  const me = await requireOutboundAccess();
   const { prospectId } = z.object({ prospectId: z.string().min(1) }).parse(Object.fromEntries(fd));
   const [{ cap }, sentToday] = await Promise.all([getConfig(), countSentToday()]);
   if (sentToday >= cap) throw new Error("Quota du jour atteint — reviens demain.");
@@ -25,7 +25,7 @@ export async function markDmSent(fd: FormData) {
 }
 
 export async function skipDm(fd: FormData) {
-  await requireInstagramAdmin();
+  await requireOutboundAccess();
   const d = z.object({ prospectId: z.string().min(1), reason: z.enum(SKIP_REASONS) }).parse(Object.fromEntries(fd));
   const candidate = await findValidCandidate(d.prospectId);
   if (candidate) {
