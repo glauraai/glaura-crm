@@ -41,6 +41,17 @@ export async function requireInstagramAdmin() {
   return requireManager();
 }
 
+/** /outbound (assisted IG DM queue): managers, plus reps granted `outboundAccess` from Équipe et accès. */
+export function canAccessOutbound(user: { role?: string | null; outboundAccess?: boolean }) {
+  return isManagerOrAdmin(user) || user.outboundAccess === true;
+}
+
+export async function requireOutboundAccess() {
+  const user = await requireMember();
+  if (!canAccessOutbound(user)) throw new Error("Accès Outbound Insta non autorisé.");
+  return user;
+}
+
 export function prospectScope(user: { id: string; role?: string | null }) {
   return isManagerOrAdmin(user) ? {} : {
     OR: [

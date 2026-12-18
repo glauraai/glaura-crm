@@ -47,6 +47,13 @@ export async function setMemberFounder(fd: FormData) {
   revalidatePath("/administration");
 }
 
+export async function setMemberOutbound(fd: FormData) {
+  await requireAdmin();
+  const id = z.string().min(1).parse(fd.get("id"));
+  await prisma.user.update({ where: { id }, data: { outboundAccess: fd.get("outboundAccess") === "true" } });
+  revalidatePath("/administration");
+}
+
 export async function saveTierRoutingConfig(fd: FormData) {
   const me = await requireAdmin();
   const d = z.object({
