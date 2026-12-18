@@ -17,6 +17,17 @@ it("refuses to expose another salon’s connection through the CRM", async () =>
   state.profile.mockResolvedValue({ exists: true, data: () => ({ instagramConnected: true, instagramUsername: "other.salon" }) });
   expect(await inboxConfig()).toBeNull();
 });
+it("keeps working after the Glaura account is renamed (glaura.app → glaura.pro)", async () => {
+  state.profile.mockResolvedValue({ exists: true, data: () => ({ instagramConnected: true, instagramUsername: "glaura.pro", instagramUserId: "ig-id" }) });
+  expect(await inboxConfig()).toMatchObject({ accountId: "ig-id", username: "glaura.pro" });
+});
+it("pins the account by its stable Instagram id when CRM_INSTAGRAM_ACCOUNT_ID is set, whatever the username", async () => {
+  vi.stubEnv("CRM_INSTAGRAM_ACCOUNT_ID", "ig-id");
+  state.profile.mockResolvedValue({ exists: true, data: () => ({ instagramConnected: true, instagramUsername: "any.new.name", instagramUserId: "ig-id" }) });
+  expect(await inboxConfig()).toMatchObject({ accountId: "ig-id" });
+  vi.stubEnv("CRM_INSTAGRAM_ACCOUNT_ID", "another-id");
+  expect(await inboxConfig()).toBeNull();
+});
 it("rejects disconnected or managed-placeholder-only credentials", async () => {
   state.vault.mockResolvedValue({ data: () => ({ accessToken: "__managed__" }) });
   expect(await inboxConfig()).toBeNull();

@@ -12,6 +12,8 @@ export type InboxConfig = {
 
 // Firebase owns token renewal and webhook delivery. Read its private vault at
 // request time; do not duplicate a rotating token in the CRM environment.
+const GLAURA_USERNAMES = new Set(["glaura.app", "glaura.pro"]);
+
 export async function inboxConfig(): Promise<InboxConfig | null> {
   const providerId = process.env.CRM_INSTAGRAM_PROVIDER_ID?.trim();
   if (providerId) {
@@ -23,9 +25,13 @@ export async function inboxConfig(): Promise<InboxConfig | null> {
     const profile = profileDoc.data();
     const credentials = credentialsDoc.data();
     const username = String(profile?.instagramUsername ?? "").replace(/^@/, "").toLowerCase();
-    if (!profile?.instagramConnected || username !== "glaura.app") return null;
+    if (!profile?.instagramConnected) return null;
     const token = credentials?.accessToken;
     const accountId = credentials?.instagramUserId || profile.instagramUserId;
+    // Pin by the stable Instagram id when configured (usernames change: glaura.app → glaura.pro).
+    const pinnedId = process.env.CRM_INSTAGRAM_ACCOUNT_ID?.trim();
+    const ids = [accountId, profile.instagramUserId, profile.instagramBusinessAccountId];
+    if (pinnedId ? !ids.includes(pinnedId) : !GLAURA_USERNAMES.has(username)) return null;
     if (typeof token !== "string" || !token.trim() || token === "__managed__" || typeof accountId !== "string" || !accountId) return null;
     return { token, accountId, host: "graph.instagram.com", version: "v23.0", username, providerId,
       ownerIds: [...new Set([accountId, profile.instagramUserId, profile.instagramBusinessAccountId].filter((id): id is string => typeof id === "string" && !!id))],
