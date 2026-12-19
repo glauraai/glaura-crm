@@ -31,7 +31,7 @@ function TriggerForm({ t }: { t?: TriggerRow }) {
 export function CommentTriggers({ triggers, replies, globalEnabled }: { triggers: TriggerRow[]; replies: ReplyRow[]; globalEnabled: boolean }) {
   return <section className={card}>
     <h2 className="font-semibold text-slate-950">Commentaires → DM</h2>
-    <p className="mt-1 text-xs text-slate-500">Quand quelqu’un commente un mot-clé sur un post @glaura.app, il reçoit un seul message privé (réponse privée Meta). S’il répond, il entre dans la séquence de démo.</p>
+    <p className="mt-1 text-xs text-slate-500">Quand quelqu’un commente un mot-clé sur un post du compte Instagram connecté, il reçoit un seul message privé (réponse privée Meta). S’il répond, il entre dans la séquence de démo.</p>
     {!globalEnabled && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Désactivé sur le serveur : définissez <code>COMMENT_TRIGGERS_ENABLED=true</code> pour activer la réception et l’envoi. Aucun commentaire n’est enregistré tant que ce n’est pas le cas.</p>}
     <ul className="mt-4 space-y-3">
       {triggers.map(t => <li key={t.id} className="rounded-lg border border-slate-200 p-3">
