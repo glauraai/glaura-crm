@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { COMMENT_MAX_AGE_MS, commentTriggersEnabled } from "./config";
 import { matchKeywords } from "./keyword-matcher";
+import { ensureCommenterSalon } from "./salon";
 
 export type IncomingComment = {
   commentId: string; mediaId: string; text: string;
@@ -26,7 +27,7 @@ export async function ingestComment(comment: IncomingComment, ownerIds: string[]
     if (!trigger.enabledAt || comment.commentedAt < trigger.enabledAt) continue;
     const { matched, matchedKeyword } = matchKeywords(comment.text, trigger.keywords, trigger.matchMode !== "PARTIAL");
     if (!matched || !matchedKeyword) continue;
-    await prisma.commentReply.createMany({
+    const created = await prisma.commentReply.createMany({
       data: [{
         commentId: comment.commentId, triggerId: trigger.id, mediaId: comment.mediaId,
         commenterId: comment.fromId ?? null, commenterUsername: comment.fromUsername ?? null,
@@ -34,6 +35,8 @@ export async function ingestComment(comment: IncomingComment, ownerIds: string[]
       }],
       skipDuplicates: true,
     });
+    // Best effort: a lead-creation failure must never block the DM.
+    if (created.count) await ensureCommenterSalon(comment.fromUsername, trigger.createdById).catch(e => console.error("Salon du commentaire non enregistré :", e instanceof Error ? e.message : e));
     return { enqueued: true };
   }
   return { enqueued: false, reason: "no_match" };
