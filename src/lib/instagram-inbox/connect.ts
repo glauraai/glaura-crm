@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { callBackend, GENERIC_ERROR } from "./backend";
 import { STATE_TTL_MS, verifyState } from "./connect-state";
 
 const DEFAULT_REDIRECT = "https://crm.glaura.ai/instagram/callback";
@@ -27,26 +28,14 @@ const BACKEND_MESSAGES: Record<string, string> = {
 const META_MESSAGES: Record<string, string> = {
   access_denied: "Connexion annulée : tu n’as pas autorisé l’accès à ton compte Instagram.",
 };
-const GENERIC_ERROR = "La connexion Instagram a échoué. Réessaie dans quelques instants.";
 
 type BackendResult = { username: string; igBusinessId: string; instagramUserId: string; scopes: string[]; tokenExpiresAt?: string | null };
 
-async function callBackend<T>(path: string, body: unknown): Promise<T> {
-  const secret = process.env.CRM_INSTAGRAM_SECRET?.trim();
-  if (!secret) throw new Error(GENERIC_ERROR);
-  const base = (process.env.GLAURA_API_URL?.trim() || "https://api.glaura.ai").replace(/\/+$/, "");
-  const response = await fetch(`${base}${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Crm-Secret": secret },
-    body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(20000), redirect: "error",
-  }).catch(() => null);
-  const data = response ? await response.json().catch(() => ({})) as { error?: string } : {};
-  if (!response?.ok) throw new Error((data.error && BACKEND_MESSAGES[data.error]) || GENERIC_ERROR);
-  return data as T;
-}
+const callBackendWith = <T>(path: string, body: unknown) => callBackend<T>(path, body, BACKEND_MESSAGES);
 
 // The backend keeps the token in Firestore; only the public identity is stored here.
 export async function connectAccount(userId: string, code: string) {
-  const result = await callBackend<BackendResult>("/crm/instagram/connect", { crmUserId: userId, code, redirectUri: redirectUri() });
+  const result = await callBackendWith<BackendResult>("/crm/instagram/connect", { crmUserId: userId, code, redirectUri: redirectUri() });
   const identity = {
     igBusinessId: result.igBusinessId, instagramUserId: result.instagramUserId, username: result.username,
     scopes: result.scopes ?? [], status: "active", lastError: null,
@@ -56,7 +45,7 @@ export async function connectAccount(userId: string, code: string) {
 }
 
 export async function disconnectAccount(userId: string) {
-  await callBackend("/crm/instagram/disconnect", { crmUserId: userId });
+  await callBackendWith("/crm/instagram/disconnect", { crmUserId: userId });
   await prisma.instagramAccount.updateMany({ where: { userId }, data: { status: "disconnected", lastError: null } });
 }
 

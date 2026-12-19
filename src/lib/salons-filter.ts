@@ -93,7 +93,7 @@ export function buildOriginWhere(origin: string | undefined): Prisma.SalonWhereI
       return {
         OR: [
           { sourceLabel: { contains: "Instagram", mode: "insensitive" } },
-          { instagramConversations: { some: {} } },
+          { instagramConversations: { some: { channel: "instagram" } } },
         ],
       };
     case "scrape":

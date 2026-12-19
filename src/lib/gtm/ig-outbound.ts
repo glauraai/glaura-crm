@@ -54,7 +54,7 @@ export async function getConfig() {
 async function knownHandles(handles: string[]): Promise<Set<string>> {
   if (handles.length === 0) return new Set();
   const rows = await prisma.instagramConversation.findMany({
-    where: { OR: handles.map((h) => ({ username: { equals: h, mode: "insensitive" as const } })) },
+    where: { channel: "instagram", OR: handles.map((h) => ({ username: { equals: h, mode: "insensitive" as const } })) },
     select: { username: true },
   });
   return new Set(rows.map((r) => r.username?.toLowerCase()).filter((u): u is string => !!u));
@@ -154,7 +154,7 @@ export async function matchOutboundReplies(now: Date = new Date()): Promise<{ ch
   const refs: DmRef[] = dms.flatMap((d) => (d.sentAt ? [{ ...d, sentAt: d.sentAt }] : []));
   if (refs.length === 0) return { checked: 0, matched: 0 };
   const conversations = await prisma.instagramConversation.findMany({
-    where: { OR: refs.map((d) => ({ username: { equals: d.handle, mode: "insensitive" as const } })) },
+    where: { channel: "instagram", OR: refs.map((d) => ({ username: { equals: d.handle, mode: "insensitive" as const } })) },
     select: { id: true, username: true, lastInboundAt: true, salonId: true },
   });
   let matched = 0;
