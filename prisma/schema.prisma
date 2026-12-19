@@ -805,6 +805,8 @@ model InstagramConversation {
   ownerUserId   String?
   owner         User? @relation("InstagramConversationOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
   providerKey   String?
+  channel       String             @default("instagram") // instagram | whatsapp (Glaura's own number, managers only)
+  phone         String? // E.164, whatsapp conversations
   messages      InstagramMessage[]
   outreach      OutreachSequence?
   commentReplies CommentReply[]
@@ -813,6 +815,7 @@ model InstagramConversation {
   @@index([lastMessageAt])
   @@index([ownerUserId])
   @@index([providerKey])
+  @@index([channel])
 }
 
 // A rep's own Instagram professional account. Tokens live in Firestore (instagramCredentials/<providerKey>), never here.

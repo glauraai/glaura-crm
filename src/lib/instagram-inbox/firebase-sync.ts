@@ -4,14 +4,19 @@ import { getDb } from "@/lib/firebase-admin";
 import { prisma } from "@/lib/db";
 import { inboxConfig, type InboxConfig } from "./client";
 import { storeInstagramMessage, type StoredMessage } from "./store";
+import { linkWhatsappSalon, whatsappInboxEnabled, WHATSAPP_KEY } from "./whatsapp";
 
-export function firebaseMessage(id: string, participantId: string, thread: Record<string, unknown>, data: Record<string, unknown>): StoredMessage | null {
-  if (thread.channel && thread.channel !== "instagram") return null;
-  if (data.channel && data.channel !== "instagram") return null;
+export function firebaseMessage(id: string, participantId: string, thread: Record<string, unknown>, data: Record<string, unknown>, channel: "instagram" | "whatsapp" = "instagram"): StoredMessage | null {
+  if (thread.channel && thread.channel !== channel) return null;
+  if (data.channel && data.channel !== channel) return null;
   if (data.direction !== "inbound" && data.direction !== "outbound") return null;
   const raw = data.timestamp;
   const sentAt = raw instanceof Date ? raw : raw && typeof raw === "object" && "toDate" in raw && typeof raw.toDate === "function" ? raw.toDate() : null;
   if (!(sentAt instanceof Date) || !Number.isFinite(sentAt.getTime())) return null;
+  if (channel === "whatsapp") {
+    const name = typeof thread.participantName === "string" && thread.participantName.trim() ? thread.participantName.trim() : null;
+    return { id, participantId, username: name ?? `+${participantId}`, phone: `+${participantId}`, channel, incoming: data.direction === "inbound", sentAt, text: typeof data.text === "string" && data.text ? data.text : "[Message non textuel]" };
+  }
   const deleted = data.deletedOnInstagram === true || data.isDeleted === true || data.deleted === true || data.status === "deleted";
   return { id, participantId, username: typeof thread.participantUsername === "string" ? thread.participantUsername : undefined,
     incoming: data.direction === "inbound", sentAt,
@@ -23,7 +28,7 @@ type Since = Date | ReadonlyMap<string, Date> | undefined;
 const MAIN = "main";
 const sinceFor = (since: Since, key: string) => since instanceof Map ? since.get(key) : since instanceof Date ? since : undefined;
 
-async function syncAccountThreads(config: InboxConfig, since: Date | undefined, options: SyncOptions) {
+async function syncAccountThreads(config: InboxConfig, since: Date | undefined, options: SyncOptions, channel: "instagram" | "whatsapp" = "instagram") {
   const owner = { providerKey: config.providerKey ?? null, ownerUserId: config.ownerUserId ?? null };
   const collection = getDb().collection("instagram_threads").doc(config.providerId!).collection("threads");
   const query = since ? collection.where("updatedAt", ">=", Timestamp.fromDate(since)) : collection;
@@ -38,13 +43,14 @@ async function syncAccountThreads(config: InboxConfig, since: Date | undefined, 
     for (const thread of threads.docs) {
       options.signal?.throwIfAborted();
       const metadata = thread.data();
-      if (metadata.channel && metadata.channel !== "instagram") continue;
+      if (metadata.channel && metadata.channel !== channel) continue;
       const messages = await thread.ref.collection("messages").orderBy("timestamp", "desc").limit(100).get();
       for (const doc of messages.docs) {
         options.signal?.throwIfAborted();
-        const message = firebaseMessage(doc.id, thread.id, metadata, doc.data());
+        const message = firebaseMessage(doc.id, thread.id, metadata, doc.data(), channel);
         if (message) { await storeInstagramMessage(config.accountId, message, owner); count++; }
       }
+      if (channel === "whatsapp") await linkWhatsappSalon(`${config.accountId}:${thread.id}`, thread.id);
       conversations++;
       await reportSyncProgress(options, { stage: "FIREBASE", conversations, messages: count });
     }
@@ -76,6 +82,16 @@ export async function syncFirebaseInbox(since?: Since, options: SyncOptions = {}
       if (options.signal?.aborted) throw error;
       if (!target.accountRowId) { mainError = error; continue; }
       await prisma.instagramAccount.update({ where: { id: target.accountRowId }, data: { lastError: "Synchronisation impossible. Reconnecte ton Instagram si le problème persiste." } });
+    }
+  }
+  // Glaura's own WhatsApp number (managers only), behind CRM_WHATSAPP_INBOX.
+  if (whatsappInboxEnabled()) {
+    try {
+      messages += await syncAccountThreads({ token: "", accountId: WHATSAPP_KEY, version: "", host: "graph.facebook.com", ownerIds: [], providerId: WHATSAPP_KEY, providerKey: WHATSAPP_KEY, ownerUserId: null }, sinceFor(since, "whatsapp"), options, "whatsapp");
+      synced.push("whatsapp");
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      mainError ??= error;
     }
   }
   if (mainError) throw mainError;

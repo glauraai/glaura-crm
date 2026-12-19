@@ -198,6 +198,7 @@ export async function getSalon(id: string, viewer?: ViewerScope) {
       subscriptions: { orderBy: { createdAt: "desc" }, take: 10 },
       suggestions: { where: { status: "PENDING" }, orderBy: { createdAt: "desc" }, take: 5 },
       instagramConversations: {
+        where: { channel: "instagram" },
         orderBy: { lastMessageAt: "desc" },
         take: 3,
         include: {

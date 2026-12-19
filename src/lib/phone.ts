@@ -32,3 +32,15 @@ export function phoneSearchTerm(q: string): string | null {
   const canonical = canonicalizePhone(q);
   return canonical.length >= MIN_SEARCHABLE_DIGITS ? canonical : null;
 }
+
+/**
+ * E.164 digits without "+" (WhatsApp ids): French national numbers get the 33
+ * prefix ("06 12 34 56 78" → 33612345678), international ones are kept.
+ * Returns "" when there is no usable number.
+ */
+export function waDigits(input: string): string {
+  const digits = input.replace(/\D/g, "");
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 10) return `33${digits.slice(1)}`;
+  return digits;
+}

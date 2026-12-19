@@ -23,6 +23,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
     ["/liens", "Liens utiles", "⧉"],
     ["/instagram", "Messagerie Instagram", "◎"],
     ["/instagram/compte", "Mon Instagram", "@"],
+    ...(manager ? [["/whatsapp", "Messagerie WhatsApp", "◉"]] : []),
     ...(canAccessInstagram(user) ? [["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] : canAccessOutbound(user) ? [["/outbound", "Outbound Insta", "➤"]] : []),
     ...(manager ? [["/modeles", "Modèles d’email", "✉"]] : []),
     ...(admin ? [["/onboarding", "Création de comptes salons", "↗"], ["/administration", "Équipe et accès", "⚙"], ["/admin", "Revenus & plateforme", "⌘"]] : []),
@@ -40,7 +41,7 @@ export function Sidebar({ user }: { user: { name?: string | null; email?: string
       ["/tarifs", "Tarifs & Paiement", "€"],
       ["/remuneration", "Commissions & Paie", "◈"],
     ] },
-    { title: "Instagram", links: [["/instagram", "Messagerie Instagram", "◎"], ["/instagram/compte", "Mon Instagram", "@"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] },
+    { title: "Instagram", links: [["/instagram", "Messagerie Instagram", "◎"], ["/instagram/compte", "Mon Instagram", "@"], ["/whatsapp", "Messagerie WhatsApp", "◉"], ["/automatisations", "Automatisations", "⟳"], ["/outbound", "Outbound Insta", "➤"]] },
     { title: "Ressources", links: [
       ["/playbook", "Playbook", "☰"],
       ["/liens", "Liens utiles", "⧉"],

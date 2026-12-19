@@ -27,6 +27,7 @@ async function main() {
   try {
     const [conversations, salons, prospects] = await Promise.all([
       prisma.instagramConversation.findMany({
+        where: { channel: "instagram" },
         include: {
           messages: {
             where: { incoming: true },
