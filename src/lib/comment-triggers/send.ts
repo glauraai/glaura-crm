@@ -4,6 +4,7 @@ import { storeInstagramMessage } from "@/lib/instagram-inbox/store";
 import { trackedLink } from "@/lib/outreach/booking";
 import { renderOutreachText } from "@/lib/outreach/settings";
 import { MAX_ATTEMPTS, RETRY_MS } from "./config";
+import { linkConversationSalon } from "./salon";
 import type { CommentReply, CommentTrigger } from "@/generated/prisma/client";
 
 type Row = CommentReply & { trigger: CommentTrigger | null };
@@ -40,6 +41,10 @@ export async function sendOne(row: Row, now: Date, config?: InboxConfig | null) 
     conversationId = null;
   }
   await finish({ status: "SENT", sentAt: now, attempts: row.attempts + 1, lastError: conversationId ? null : "Envoyé, mais non enregistré dans la messagerie.", conversationId });
+  if (conversationId) {
+    try { await linkConversationSalon(conversationId, row.commenterUsername, trigger.createdById); }
+    catch { console.error("Conversation envoyée mais non liée au salon du commentaire."); }
+  }
   if (trigger.publicReplyText) {
     // Best effort: a failed public reply must never undo or fail the DM.
     try { await metaRequest(`${row.commentId}/replies`, { method: "POST", body: { message: renderDm(row, trigger.publicReplyText) } }, cfg); }
