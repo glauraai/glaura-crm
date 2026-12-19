@@ -17,7 +17,7 @@ const RETRY_MS = 3600000;
 /** CHAUD/TIEDE conversations with a fresh inbound and no sequence yet. Existing rows are never touched. */
 async function autoEnrol(now: Date) {
   const rows = await prisma.instagramConversation.findMany({
-    where: { qualification: { in: ["CHAUD", "TIEDE"] }, qualificationPending: false, resolvedAt: null, lastInboundAt: { gt: new Date(now.getTime() - 24 * 3600000) }, outreach: { is: null } },
+    where: { channel: "instagram", qualification: { in: ["CHAUD", "TIEDE"] }, qualificationPending: false, resolvedAt: null, lastInboundAt: { gt: new Date(now.getTime() - 24 * 3600000) }, outreach: { is: null } },
     select: { id: true }, take: 50,
   });
   if (rows.length) await prisma.outreachSequence.createMany({ data: rows.map(r => ({ conversationId: r.id, nextRunAt: now })), skipDuplicates: true });

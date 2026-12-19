@@ -26,7 +26,7 @@ export async function replySalonInstagram(fd: FormData) {
     }
 
     const conversation = await prisma.instagramConversation.findFirst({
-      where: { id: conversationId, salonId: salon.id },
+      where: { id: conversationId, salonId: salon.id, channel: "instagram" },
     });
     if (!conversation) throw new Error("Conversation Instagram non liée à ce salon.");
     if (!instagramReplyAllowed(conversation.lastInboundAt)) {

@@ -25,6 +25,7 @@ export async function startOutreach(fd: FormData) {
   return outreachAction(fd, async (id, userId) => {
     if (!outreachActive(await getOutreachSettings())) throw new Error("La séquence automatique est désactivée.");
     const conversation = await prisma.instagramConversation.findUnique({ where: { id }, include: { outreach: true } });
+    if (conversation?.channel === "whatsapp") throw new Error("Les relances automatiques ne concernent qu’Instagram.");
     if (conversation?.outreach) throw new Error("Une séquence a déjà été lancée pour cette conversation.");
     if (conversation?.qualification === "FROID" || conversation?.resolvedAt) throw new Error("Cette conversation est froide ou déjà traitée.");
     await prisma.outreachSequence.create({ data: { conversationId: id, status: "ACTIVE", step: 0, nextRunAt: new Date(), startedById: userId } });

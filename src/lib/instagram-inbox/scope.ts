@@ -3,12 +3,13 @@ import { isManagerOrAdmin } from "@/lib/roles";
 
 type Viewer = { id: string; role?: string | null };
 
-// Managers/admins see every account; a rep sees their own Instagram plus the salons assigned to them.
-export function conversationScope(user: Viewer): Prisma.InstagramConversationWhereInput {
-  return isManagerOrAdmin(user) ? {} : { OR: [{ ownerUserId: user.id }, { salon: { is: { assignedToId: user.id } } }] };
+// Managers/admins see every account (optionally one channel); a rep sees their own Instagram plus the salons assigned to them, never WhatsApp.
+export function conversationScope(user: Viewer, channel?: string): Prisma.InstagramConversationWhereInput {
+  return isManagerOrAdmin(user) ? (channel ? { channel } : {}) : { channel: "instagram", OR: [{ ownerUserId: user.id }, { salon: { is: { assignedToId: user.id } } }] };
 }
 
-export function canAccessConversation(user: Viewer, conversation: { ownerUserId?: string | null; salon?: { assignedToId?: string | null } | null }) {
+export function canAccessConversation(user: Viewer, conversation: { ownerUserId?: string | null; channel?: string | null; salon?: { assignedToId?: string | null } | null }) {
+  if (conversation.channel === "whatsapp") return isManagerOrAdmin(user);
   return isManagerOrAdmin(user) || conversation.ownerUserId === user.id
     || (Boolean(conversation.salon?.assignedToId) && conversation.salon?.assignedToId === user.id);
 }
