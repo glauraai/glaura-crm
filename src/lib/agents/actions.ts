@@ -13,6 +13,7 @@ import { runEchoExtraction, twelveMonthsAgo } from "./echo";
 import { generateScoutBriefForSalon } from "./scout";
 import { generateCraftProposalForSalon } from "./craft";
 import { runSentinelSweep } from "./sentinel";
+import { pickReassignTarget } from "./vigie/reassign";
 import { evaluateTranscriptWithMentor } from "./mentor";
 import { runGtmRescoreAndSnapshots } from "@/lib/gtm/routing";
 import type { BillingCadence } from "@/generated/prisma/enums";
@@ -251,6 +252,9 @@ export async function reviewSuggestion(fd: FormData) {
     },
   });
   if (!suggestion) throw new Error("Suggestion introuvable ou déjà traitée.");
+  if (suggestion.kind === "LEAD_REASSIGN" && !isManagerOrAdmin(user)) {
+    throw new Error("Seul un manager ou un admin peut réassigner un lead.");
+  }
 
   const proposed = (suggestion.proposedPayload ?? {}) as Record<string, unknown>;
   const applied: Record<string, unknown> = {
@@ -459,6 +463,68 @@ export async function reviewSuggestion(fd: FormData) {
         },
       });
     }
+
+    // Apply VIGIE lead reassignment: next round-robin rep (never the current owner) + call-back task
+    if (suggestion.kind === "LEAD_REASSIGN" && suggestion.salonId) {
+      const salon = await tx.salon.findUnique({
+        where: { id: suggestion.salonId },
+        select: { id: true, name: true, assignedToId: true },
+      });
+      if (!salon) throw new Error("Salon introuvable.");
+      // The lead may have been worked since VIGIE proposed this: never take it from a rep who acted.
+      const [stillToContact, touchedSince] = await Promise.all([
+        tx.opportunity.count({ where: { salonId: salon.id, stage: "A_CONTACTER", salon: { archivedAt: null } } }),
+        tx.activity.count({ where: { salonId: salon.id, userId: { not: null }, createdAt: { gt: suggestion.createdAt } } }),
+      ]);
+      if (stillToContact === 0 || touchedSince > 0) {
+        throw new Error("Ce lead a été traité depuis la suggestion : réassignation annulée. Rejetez la suggestion.");
+      }
+      const reps = await tx.user.findMany({
+        where: { active: true, role: "COMMERCIAL" },
+        orderBy: { id: "asc" },
+        select: { id: true },
+      });
+      const state = await tx.roundRobinState.findUnique({ where: { id: "default" } });
+      const targetId = pickReassignTarget(reps.map((r) => r.id), state?.lastAssignedId ?? null, salon.assignedToId);
+      if (!targetId) throw new Error("Aucun autre commercial actif pour reprendre ce lead.");
+
+      await tx.roundRobinState.upsert({
+        where: { id: "default" },
+        create: { id: "default", lastAssignedId: targetId },
+        update: { lastAssignedId: targetId },
+      });
+      await tx.salon.update({ where: { id: salon.id }, data: { assignedToId: targetId } });
+      await tx.opportunity.updateMany({
+        where: { salonId: salon.id, ownerLockedAt: null, stage: { notIn: ["ENCAISSE", "PERDU"] } },
+        data: { ownerId: targetId },
+      });
+      // The previous rep's open tasks on this lead follow it; VIGIE's own reminders close, since the
+      // reassignment task below (due now) replaces them for the new rep.
+      if (salon.assignedToId) {
+        await tx.salesTask.updateMany({
+          where: { salonId: salon.id, assignedToId: salon.assignedToId, doneAt: null, requestKey: { startsWith: "vigie-" } },
+          data: { doneAt: new Date(), outcome: "Lead réassigné (VIGIE)" },
+        });
+        await tx.salesTask.updateMany({
+          where: {
+            salonId: salon.id,
+            assignedToId: salon.assignedToId,
+            doneAt: null,
+            OR: [{ requestKey: null }, { NOT: { requestKey: { startsWith: "vigie-" } } }],
+          },
+          data: { assignedToId: targetId },
+        });
+      }
+      await tx.salesTask.create({
+        data: {
+          title: `📞 Lead réassigné à rappeler · ${salon.name}`.slice(0, 200),
+          context: typeof applied.reason === "string" ? applied.reason : null,
+          assignedToId: targetId,
+          salonId: salon.id,
+          dueAt: new Date(),
+        },
+      });
+    }
   });
 
   // If ECHO validated nextStep asks for a quote/offer, automatically queue a CRAFT proposal draft
@@ -539,6 +605,17 @@ export async function saveCrmAutomationConfig(fd: FormData) {
   const decemberPauseEnabled = fd.get("decemberPauseEnabled") === "on" || fd.get("decemberPauseEnabled") === "true";
   const inactivityWarningDays = Math.max(15, Math.min(85, Number(fd.get("inactivityWarningDays")) || 75));
   const inactivityReleaseDays = Math.max(inactivityWarningDays + 5, Math.min(180, Number(fd.get("inactivityReleaseDays")) || 90));
+  const clampInt = (raw: FormDataEntryValue | null, min: number, max: number, fallback: number) =>
+    Math.max(min, Math.min(max, Math.round(Number(raw)) || fallback));
+  const vigieEnabled = fd.get("vigieEnabled") === "on" || fd.get("vigieEnabled") === "true";
+  const vigieLeadSlaMinutes = clampInt(fd.get("vigieLeadSlaMinutes"), 15, 1440, 60);
+  const vigieDmSlaMinutes = clampInt(fd.get("vigieDmSlaMinutes"), 15, 1440, 120);
+  const vigieEscalateHours = clampInt(fd.get("vigieEscalateHours"), 2, 168, 24);
+  const rawAssignee = typeof fd.get("vigieBillingAssigneeId") === "string" ? String(fd.get("vigieBillingAssigneeId")).trim() : "";
+  const vigieBillingAssigneeId = rawAssignee
+    ? (await prisma.user.findFirst({ where: { id: rawAssignee, active: true, role: "ADMIN" }, select: { id: true } }))?.id ?? null
+    : null;
+  const vigie = { vigieEnabled, vigieLeadSlaMinutes, vigieDmSlaMinutes, vigieEscalateHours, vigieBillingAssigneeId };
 
   await prisma.crmAutomationConfig.upsert({
     where: { id: "default" },
@@ -548,6 +625,7 @@ export async function saveCrmAutomationConfig(fd: FormData) {
       decemberPauseEnabled,
       inactivityWarningDays,
       inactivityReleaseDays,
+      ...vigie,
       updatedById: user.id,
     },
     update: {
@@ -555,6 +633,7 @@ export async function saveCrmAutomationConfig(fd: FormData) {
       decemberPauseEnabled,
       inactivityWarningDays,
       inactivityReleaseDays,
+      ...vigie,
       updatedById: user.id,
     },
   });

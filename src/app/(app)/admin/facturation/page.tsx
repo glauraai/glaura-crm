@@ -9,6 +9,7 @@ import { frenchDate } from "@/lib/crm-format";
 export const dynamic = "force-dynamic";
 
 const card = "rounded-xl border border-slate-200 bg-white p-5";
+const SUB_STATUS_LABEL: Record<string, string> = { past_due: "Paiement en retard", unpaid: "Impayé" };
 const STATUS_LABEL: Record<string, string> = { paid: "Payée", open: "Ouverte", void: "Annulée", uncollectible: "Irrécouvrable" };
 
 async function safe<T>(label: string, fn: () => Promise<T>): Promise<{ data: T | null; error: string | null }> {
@@ -42,14 +43,32 @@ export default async function BillingPage() {
       </section>
 
       <section aria-labelledby="abonnements" className="space-y-4">
-        <div><h2 id="abonnements" className="text-xl font-semibold text-slate-950">Abonnements</h2><p className="text-sm text-slate-500">Prestataires avec un abonnement Stripe actif ou en essai, hors exemptés de facturation. Lecture seule.</p></div>
+        <div><h2 id="abonnements" className="text-xl font-semibold text-slate-950">Abonnements</h2><p className="text-sm text-slate-500">Payants (actifs, hors plan gratuit), en échec (paiement en retard, impayé ou compte restreint), gratuits (plan Free ou prestataire exempté), en essai. Abonnements Stripe en mode test exclus. Lecture seule.</p></div>
         {subs.error && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-800">{subs.error}</p>}
         {subs.data && (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className={card}><p className="text-sm text-slate-500">Abonnements actifs</p><p className="mt-1 text-2xl font-semibold text-slate-950">{subs.data.summary.activeCount.toLocaleString("fr-FR")}</p></div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div className={card}><p className="text-sm text-slate-500">Payants</p><p className="mt-1 text-2xl font-semibold text-slate-950">{subs.data.summary.buckets.paying.toLocaleString("fr-FR")}</p></div>
+              <div className={`${card} ${subs.data.summary.buckets.failing > 0 ? "border-rose-300 bg-rose-50" : ""}`}><p className={`text-sm ${subs.data.summary.buckets.failing > 0 ? "text-rose-700" : "text-slate-500"}`}>En échec</p><p className={`mt-1 text-2xl font-semibold ${subs.data.summary.buckets.failing > 0 ? "text-rose-700" : "text-slate-950"}`}>{subs.data.summary.buckets.failing.toLocaleString("fr-FR")}</p></div>
+              <div className={card}><p className="text-sm text-slate-500">Gratuits</p><p className="mt-1 text-2xl font-semibold text-slate-950">{subs.data.summary.buckets.free.toLocaleString("fr-FR")}</p><p className="mt-1 text-xs text-slate-500">dont {subs.data.summary.buckets.freeExempt.toLocaleString("fr-FR")} exemptés</p></div>
+              <div className={card}><p className="text-sm text-slate-500">En essai</p><p className="mt-1 text-2xl font-semibold text-slate-950">{subs.data.summary.buckets.trialing.toLocaleString("fr-FR")}</p></div>
               <div className={card}><p className="text-sm text-slate-500">MRR estimé (HT)</p><p className="mt-1 text-2xl font-semibold text-slate-950">{formatEuros(subs.data.summary.mrrCents)}</p><p className="mt-1 text-xs text-slate-500">Prix catalogue × abonnements payants ; hors remises, options et plans sans prix connu ({subs.data.summary.unpricedCount}).</p></div>
-              <div className={card}><p className="text-sm text-slate-500">Paiements en retard</p><p className="mt-1 text-2xl font-semibold text-slate-950">{subs.data.summary.pastDue.toLocaleString("fr-FR")}</p></div>
+            </div>
+            <h3 className="pt-2 text-lg font-semibold text-slate-950">Abonnements en échec</h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500"><tr>{["Prestataire", "Formule", "Statut"].map((t) => <th key={t} className="p-4 font-medium">{t}</th>)}</tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {subs.data.summary.failing.map((r) => (
+                    <tr key={r.providerId}>
+                      <td className="p-4"><Link href={`/admin/prestataires/${r.providerId}`} className="font-medium text-rose-700">{r.companyName || r.providerId}</Link></td>
+                      <td className="p-4 text-slate-500">{r.planName || r.planCode || "—"}</td>
+                      <td className="p-4">{SUB_STATUS_LABEL[r.status] ?? (r.status || "—")}{r.accountRestricted && <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-800">Compte restreint{r.restrictedReason ? ` : ${r.restrictedReason}` : ""}</span>}</td>
+                    </tr>
+                  ))}
+                  {subs.data.summary.failing.length === 0 && <tr><td colSpan={3} className="p-8 text-center text-slate-500">Aucun abonnement en échec.</td></tr>}
+                </tbody>
+              </table>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">

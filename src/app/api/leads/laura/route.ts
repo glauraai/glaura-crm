@@ -96,6 +96,8 @@ export async function POST(req: NextRequest) {
     sourceLabel: sourceLabelFor(body),
     notes,
     lastContactedAt: null,
+    // Every submission (new or repeat) restarts VIGIE's call-back SLA clock.
+    lastInboundLeadAt: new Date(),
     ...attributionPatch,
   };
 
