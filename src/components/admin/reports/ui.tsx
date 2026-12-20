@@ -14,8 +14,9 @@ export function Section({ title, hint, children }: { title: string; hint?: strin
   );
 }
 
-export function KpiCard({ label, value, hint, delta, tone }: { label: string; value: string; hint?: string | null; delta?: string | null; tone?: "good" | "bad" | "neutral" }) {
+export function KpiCard({ label, value, hint, delta, tone, icon, iconBg }: { label: string; value: string; hint?: string | null; delta?: string | null; tone?: "good" | "bad" | "neutral"; icon?: string; iconBg?: string }) {
   const negative = delta?.startsWith("-") || delta?.startsWith("−");
+  if (icon) return <IconKpiCard label={label} value={value} hint={hint} tone={tone} icon={icon} iconBg={iconBg} />;
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5">
       <p className="text-sm font-medium text-slate-500">{label}</p>
@@ -24,6 +25,21 @@ export function KpiCard({ label, value, hint, delta, tone }: { label: string; va
         {delta && <span className={cn("text-sm font-semibold", delta === "±0" ? "text-slate-500" : negative ? "text-rose-700" : "text-emerald-700")}>{delta}</span>}
       </p>
       {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+    </div>
+  );
+}
+
+const toneText = (tone?: "good" | "bad" | "neutral") => (tone === "bad" ? "text-rose-700" : tone === "good" ? "text-emerald-700" : "text-slate-950");
+
+/** Compact KPI: emoji badge on the left, value + label stacked on the right. */
+function IconKpiCard({ label, value, hint, tone, icon, iconBg = "bg-slate-100" }: { label: string; value: string; hint?: string | null; tone?: "good" | "bad" | "neutral"; icon: string; iconBg?: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3" title={hint ?? undefined}>
+      <span aria-hidden className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-lg", iconBg)}>{icon}</span>
+      <div className="min-w-0">
+        <p className={cn("text-xl font-semibold leading-tight tabular-nums", toneText(tone))}>{value}</p>
+        <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+      </div>
     </div>
   );
 }

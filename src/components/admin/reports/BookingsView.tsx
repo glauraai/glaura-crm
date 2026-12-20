@@ -18,39 +18,42 @@ const PERIODS = [["today", "Aujourd’hui"], ["yesterday", "Hier"], ["week", "Se
 function Summary({ r }: { r: BookingsReport }) {
   const { laura } = r;
   return (
-    <>
+    <div className="space-y-3">
       <KpiGrid cols={5}>
-        <KpiCard label="Réservations" value={formatCount(r.totalBookings)} />
-        <KpiCard label="Revenu généré" value={eur2(r.revenue)} hint="Réservations validées uniquement" />
-        <KpiCard label="Encaissé par Glaura" value={eur2(r.platformCollected)} hint="Paiements Stripe confirmés" />
-        <KpiCard label="Prestataires" value={formatCount(r.providerCount)} />
-        <KpiCard label="Moyenne / prestataire" value={r.providerCount ? decimal1(r.avgPerProvider) : "0"} />
+        <KpiCard icon="🧾" iconBg="bg-sky-50" label="Réservations" value={formatCount(r.totalBookings)} />
+        <KpiCard icon="💶" iconBg="bg-emerald-50" label="Revenu généré" value={eur2(r.revenue)} hint="Réservations validées uniquement" />
+        <KpiCard icon="👛" iconBg="bg-orange-50" label="Encaissé par Glaura" value={eur2(r.platformCollected)} hint="Paiements Stripe confirmés" />
+        <KpiCard icon="🏪" iconBg="bg-purple-50" label="Prestataires" value={formatCount(r.providerCount)} />
+        <KpiCard icon="📊" iconBg="bg-teal-50" label="Moyenne / prestataire" value={r.providerCount ? decimal1(r.avgPerProvider) : "0"} />
       </KpiGrid>
-      <Panel>
-        <p className="text-sm font-medium text-slate-500">Laura · Instagram DM</p>
-        <p className="mt-1 text-2xl font-semibold text-slate-950">{formatCount(laura.total)}</p>
-        <p className="mt-1 flex flex-wrap gap-4 text-sm text-slate-600">
-          <span>En attente <b className="text-amber-700">{laura.pending}</b></span><span>Validées <b className="text-emerald-700">{laura.validated}</b></span><span>Annulées <b className="text-rose-700">{laura.cancelled}</b></span>
-        </p>
-        <p className="mt-2 text-xs text-slate-400">Les relances d’un même créneau (lien de paiement expiré) comptent une seule fois ; un créneau abandonné puis réservé plus tard dans la conversation n’est pas compté.</p>
-      </Panel>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-pink-100 bg-white px-4 py-3"
+        title="Les relances d’un même créneau (lien de paiement expiré) comptent une seule fois ; un créneau abandonné puis réservé plus tard dans la conversation n’est pas compté.">
+        <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-orange-400 via-pink-500 to-purple-600 text-lg">💬</span>
+        <span className="text-sm font-medium text-slate-500">Laura · Instagram DM</span>
+        <span className="text-xl font-semibold tabular-nums text-slate-950">{formatCount(laura.total)}</span>
+        <span className="flex flex-wrap gap-2 text-xs font-medium">
+          <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">⏳ {laura.pending} en attente</span>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">✅ {laura.validated} {laura.validated > 1 ? "validées" : "validée"}</span>
+          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700">❌ {laura.cancelled} {laura.cancelled > 1 ? "annulées" : "annulée"}</span>
+        </span>
+      </div>
       <KpiGrid cols={3}>
-        <KpiCard label="Validées" value={formatCount(r.categories.validated)} tone="good" />
-        <KpiCard label="En attente" value={formatCount(r.categories.pending)} />
-        <KpiCard label="Annulées" value={formatCount(r.categories.cancelled)} tone="bad" />
+        <KpiCard icon="✅" iconBg="bg-emerald-50" label="Validées" value={formatCount(r.categories.validated)} tone="good" />
+        <KpiCard icon="⏳" iconBg="bg-amber-50" label="En attente" value={formatCount(r.categories.pending)} />
+        <KpiCard icon="❌" iconBg="bg-rose-50" label="Annulées" value={formatCount(r.categories.cancelled)} tone="bad" />
       </KpiGrid>
       <KpiGrid cols={5}>
-        <KpiCard label="App" value={formatCount(r.origins.app)} />
-        <KpiCard label="App SP" value={formatCount(r.origins.appManual)} />
-        <KpiCard label="Web" value={formatCount(r.origins.website)} />
-        <KpiCard label="Web SP" value={formatCount(r.origins.panelManual)} />
-        <KpiCard label="Autre" value={formatCount(r.origins.other)} hint="DM Laura, concierge, origine inconnue" />
+        <KpiCard icon="📱" iconBg="bg-violet-50" label="App" value={formatCount(r.origins.app)} />
+        <KpiCard icon="✍️" iconBg="bg-pink-50" label="App SP" value={formatCount(r.origins.appManual)} />
+        <KpiCard icon="🌐" iconBg="bg-indigo-50" label="Web" value={formatCount(r.origins.website)} />
+        <KpiCard icon="🖥️" iconBg="bg-teal-50" label="Web SP" value={formatCount(r.origins.panelManual)} />
+        <KpiCard icon="💭" iconBg="bg-slate-100" label="Autre" value={formatCount(r.origins.other)} hint="DM Laura, concierge, origine inconnue" />
       </KpiGrid>
       <Panel>
         <h3 className="mb-3 font-semibold text-slate-950">Sources détaillées</h3>
         <BarList rows={(Object.entries(r.sources) as [BookingSource, number][]).sort((a, b) => b[1] - a[1]).map(([s, n]) => ({ label: sourceFullLabel(s), value: n }))} />
       </Panel>
-    </>
+    </div>
   );
 }
 
