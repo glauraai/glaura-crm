@@ -8,14 +8,18 @@ import { runPortfolioInactivitySweep } from "@/lib/agents/inactivity";
 import { runGtmRescoreAndSnapshots } from "@/lib/gtm/routing";
 import { runEnrichmentAndRankingPipeline } from "@/lib/gtm/pipeline";
 import { runTierAssignment } from "@/lib/gtm/tier-assignment";
+import { runVigieBillingSweep } from "@/lib/agents/vigie/billing";
+import { runVigieLeadSweep } from "@/lib/agents/vigie/leads";
 
 const LOOP = process.argv.includes("--loop");
 const POLL_MS = 20_000;
 const SCOUT_INTERVAL_MS = 30 * 60 * 1000; // every 30 minutes
+const VIGIE_INTERVAL_MS = 15 * 60 * 1000; // every 15 minutes (payment + inbound-lead watch)
 const HOURLY_INTERVAL_MS = 60 * 60 * 1000; // hourly (billing sync + SENTINEL)
 const DAILY_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily (RGPD purge, inactivity, snapshots/GTM, weekly MENTOR)
 
 let lastScout = 0;
+let lastVigie = 0;
 let lastHourly = 0;
 let lastDaily = 0;
 
@@ -64,6 +68,23 @@ async function runOnce() {
       if (res.generated > 0) console.log("[agents-worker] SCOUT sweep:", res);
     } catch (err) {
       console.error("[agents-worker] SCOUT sweep error:", err);
+    }
+  }
+
+  // 3 bis. Every 15m: VIGIE — failed payments (Firestore dunning state) + inbound leads past SLA → CRM tasks
+  if (now - lastVigie >= VIGIE_INTERVAL_MS) {
+    lastVigie = now;
+    try {
+      const billing = await runVigieBillingSweep();
+      console.log("[agents-worker] VIGIE billing:", billing);
+    } catch (err) {
+      console.error("[agents-worker] VIGIE billing error:", err);
+    }
+    try {
+      const leads = await runVigieLeadSweep();
+      console.log("[agents-worker] VIGIE leads:", leads);
+    } catch (err) {
+      console.error("[agents-worker] VIGIE leads error:", err);
     }
   }
 

@@ -14,6 +14,8 @@ export type SubscriptionRow = {
   status: string;
   billingExempt: boolean;
   isLive: boolean | null;
+  accountRestricted: boolean;
+  restrictedReason: string;
   createdAtMs: number | null;
 };
 
@@ -28,6 +30,8 @@ export function toSubscriptionRow(uid: string, d: Record<string, unknown>): Subs
     status: str(d.stripeSubscriptionStatus).toLowerCase(),
     billingExempt: d.billingExempt === true,
     isLive: typeof d.stripeSubscriptionIsLive === "boolean" ? d.stripeSubscriptionIsLive : null,
+    accountRestricted: d.accountRestricted === true,
+    restrictedReason: str(d.accountRestrictedReason),
     createdAtMs: toMillis(d.createdAt) ?? toMillis(d.created_at),
   };
 }
@@ -37,20 +41,38 @@ export function baseCode(code: string): string {
   return code.toLowerCase().replace(/_(annual_\d+x|commitment|yearly|monthly)$/, "");
 }
 
-/** An "active" subscription: Stripe status active or trialing, and not billing-exempt (nothing is invoiced). */
-export const isActiveSubscription = (r: SubscriptionRow) => (ACTIVE_STATUSES as readonly string[]).includes(r.status) && !r.billingExempt;
+export type SubscriptionBucket = "failing" | "free" | "trialing" | "paying" | "other";
+
+const FAILING_STATUSES = ["past_due", "unpaid"];
+
+/** Exclusive bucket of a subscription. Precedence: failing > free > trialing > paying. Stripe test-mode and dead statuses are "other". */
+export function subscriptionBucket(r: SubscriptionRow): SubscriptionBucket {
+  if (r.isLive === false) return "other";
+  if (FAILING_STATUSES.includes(r.status) || r.accountRestricted) return "failing";
+  if (!(ACTIVE_STATUSES as readonly string[]).includes(r.status)) return "other";
+  if (r.billingExempt || baseCode(r.planCode) === "free") return "free";
+  if (r.status === "trialing") return "trialing";
+  if (r.status === "active") return "paying";
+  return "other";
+}
 
 export type PlanGroup = { planCode: string; planName: string; count: number; trialing: number; priceCents: number | null; mrrCents: number; providers: SubscriptionRow[] };
-export type SubscriptionSummary = { groups: PlanGroup[]; activeCount: number; mrrCents: number; unpricedCount: number; pastDue: number };
+export type SubscriptionBuckets = { paying: number; failing: number; free: number; freeExempt: number; trialing: number };
+export type SubscriptionSummary = { groups: PlanGroup[]; activeCount: number; mrrCents: number; unpricedCount: number; buckets: SubscriptionBuckets; failing: SubscriptionRow[] };
+
+const byName = (a: SubscriptionRow, b: SubscriptionRow) => a.companyName.localeCompare(b.companyName, "fr");
 
 /**
  * MRR is an ESTIMATE: catalogue list price x paying (status "active", not trialing) subscriptions.
+ * Groups, activeCount and MRR cover paying + trialing only (free, exempt, failing and test-mode excluded).
  * Plans without a known catalogue price count towards `unpricedCount` and add 0. Discounts,
  * add-ons (Laura) and annual billing are not modelled.
  */
 export function summarizeSubscriptions(rows: SubscriptionRow[]): SubscriptionSummary {
+  const tagged = rows.map((r) => ({ r, bucket: subscriptionBucket(r) }));
+  const inBucket = (b: SubscriptionBucket) => tagged.filter((t) => t.bucket === b).map((t) => t.r);
   const byPlan = new Map<string, SubscriptionRow[]>();
-  for (const r of rows.filter(isActiveSubscription)) {
+  for (const r of [...inBucket("paying"), ...inBucket("trialing")]) {
     const key = baseCode(r.planCode) || "inconnu";
     byPlan.set(key, [...(byPlan.get(key) ?? []), r]);
   }
@@ -60,15 +82,20 @@ export function summarizeSubscriptions(rows: SubscriptionRow[]): SubscriptionSum
     return {
       planCode, planName: providers.find((p) => p.planName)?.planName ?? planCode, count: providers.length,
       trialing: providers.length - paying, priceCents, mrrCents: priceCents === null ? 0 : priceCents * paying,
-      providers: [...providers].sort((a, b) => a.companyName.localeCompare(b.companyName, "fr")),
+      providers: [...providers].sort(byName),
     };
   }).sort((a, b) => b.count - a.count || a.planCode.localeCompare(b.planCode));
+  const free = inBucket("free");
   return {
     groups,
     activeCount: groups.reduce((n, g) => n + g.count, 0),
     mrrCents: groups.reduce((n, g) => n + g.mrrCents, 0),
     unpricedCount: groups.filter((g) => g.priceCents === null).reduce((n, g) => n + g.count, 0),
-    pastDue: rows.filter((r) => r.status === "past_due").length,
+    buckets: {
+      paying: inBucket("paying").length, failing: inBucket("failing").length, free: free.length,
+      freeExempt: free.filter((r) => r.billingExempt).length, trialing: inBucket("trialing").length,
+    },
+    failing: [...inBucket("failing")].sort(byName),
   };
 }
 

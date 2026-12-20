@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { baseCode, formatEuros, summarizeSubscriptions, toSubscriptionRow, type SubscriptionRow } from "./subscriptions-logic";
+import { baseCode, formatEuros, subscriptionBucket, summarizeSubscriptions, toSubscriptionRow, type SubscriptionRow } from "./subscriptions-logic";
 
-const sub = (o: Partial<SubscriptionRow>): SubscriptionRow => ({ providerId: "p", companyName: "Salon", planCode: "salon_v3", planName: "", status: "active", billingExempt: false, isLive: true, createdAtMs: null, ...o });
+const sub = (o: Partial<SubscriptionRow>): SubscriptionRow => ({ providerId: "p", companyName: "Salon", planCode: "salon_v3", planName: "", status: "active", billingExempt: false, isLive: true, accountRestricted: false, restrictedReason: "", createdAtMs: null, ...o });
 
 describe("toSubscriptionRow", () => {
   it("prefers stripeSubscription* fields and lower-cases status", () => {
@@ -19,6 +19,32 @@ describe("baseCode", () => {
   });
 });
 
+describe("subscriptionBucket", () => {
+  it("classifies each bucket", () => {
+    expect(subscriptionBucket(sub({}))).toBe("paying");
+    expect(subscriptionBucket(sub({ status: "trialing" }))).toBe("trialing");
+    expect(subscriptionBucket(sub({ status: "past_due" }))).toBe("failing");
+    expect(subscriptionBucket(sub({ status: "unpaid" }))).toBe("failing");
+    expect(subscriptionBucket(sub({ accountRestricted: true }))).toBe("failing");
+    expect(subscriptionBucket(sub({ planCode: "free" }))).toBe("free");
+    expect(subscriptionBucket(sub({ planCode: "free_monthly" }))).toBe("free");
+    expect(subscriptionBucket(sub({ billingExempt: true }))).toBe("free");
+  });
+  it("failing wins over free and trialing", () => {
+    expect(subscriptionBucket(sub({ planCode: "free", status: "past_due" }))).toBe("failing");
+    expect(subscriptionBucket(sub({ billingExempt: true, accountRestricted: true }))).toBe("failing");
+    expect(subscriptionBucket(sub({ status: "trialing", accountRestricted: true }))).toBe("failing");
+  });
+  it("free wins over trialing", () => {
+    expect(subscriptionBucket(sub({ planCode: "free", status: "trialing" }))).toBe("free");
+  });
+  it("excludes test-mode and dead statuses", () => {
+    expect(subscriptionBucket(sub({ isLive: false, status: "past_due" }))).toBe("other");
+    for (const status of ["canceled", "incomplete", "incomplete_expired", ""]) expect(subscriptionBucket(sub({ status }))).toBe("other");
+    expect(subscriptionBucket(sub({ isLive: null }))).toBe("paying");
+  });
+});
+
 describe("summarizeSubscriptions", () => {
   const rows = [
     sub({ providerId: "1", planCode: "salon_v3" }),
@@ -28,23 +54,41 @@ describe("summarizeSubscriptions", () => {
     sub({ providerId: "5", planCode: "pro" }),
     sub({ providerId: "6", planCode: "salon_v3", billingExempt: true }),
     sub({ providerId: "7", planCode: "salon_v3", status: "canceled" }),
-    sub({ providerId: "8", planCode: "salon_v3", status: "past_due" }),
+    sub({ providerId: "8", companyName: "Zed", planCode: "salon_v3", status: "past_due" }),
+    sub({ providerId: "9", companyName: "Alpha", planCode: "free", status: "unpaid" }),
+    sub({ providerId: "10", planCode: "free" }),
+    sub({ providerId: "11", planCode: "salon_v3", isLive: false }),
+    sub({ providerId: "12", planCode: "salon_v3", accountRestricted: true, restrictedReason: "3 échecs" }),
   ];
   const s = summarizeSubscriptions(rows);
-  it("counts only active/trialing, non-exempt subscriptions, grouped by base plan", () => {
+  it("counts buckets", () => {
+    expect(s.buckets).toEqual({ paying: 4, failing: 3, free: 2, freeExempt: 1, trialing: 1 });
+  });
+  it("lists failing subscriptions sorted by name", () => {
+    expect(s.failing.map((r) => r.providerId)).toEqual(["9", "12", "8"]);
+  });
+  it("groups only paying + trialing, grouped by base plan", () => {
     expect(s.activeCount).toBe(5);
     expect(s.groups.map((g) => [g.planCode, g.count, g.trialing])).toEqual([["salon_v3", 3, 1], ["essentiel_v3", 1, 0], ["pro", 1, 0]]);
+    expect(s.groups.some((g) => g.planCode === "free")).toBe(false);
   });
   it("estimates MRR on paying subscriptions with known prices only", () => {
     expect(s.mrrCents).toBe(2 * 7900 + 1490);
     expect(s.unpricedCount).toBe(1);
     expect(s.groups.find((g) => g.planCode === "pro")).toMatchObject({ priceCents: null, mrrCents: 0 });
   });
-  it("counts past_due separately", () => {
-    expect(s.pastDue).toBe(1);
-  });
   it("handles empty input and formats euros", () => {
-    expect(summarizeSubscriptions([])).toMatchObject({ activeCount: 0, mrrCents: 0, groups: [] });
+    expect(summarizeSubscriptions([])).toMatchObject({ activeCount: 0, mrrCents: 0, groups: [], failing: [], buckets: { paying: 0, failing: 0, free: 0, freeExempt: 0, trialing: 0 } });
     expect(formatEuros(1490).replace(/\s/g, " ")).toContain("14,90");
   });
 });
+
+describe("subscriptionBucket — dead free subscriptions", () => {
+  it("does not count a canceled free-plan or exempt subscription as free", () => {
+    const dead = { providerId: "p", companyName: "A", planCode: "free", planName: "Free", status: "canceled", billingExempt: false, isLive: true, accountRestricted: false, restrictedReason: "", createdAtMs: null };
+    expect(subscriptionBucket(dead)).toBe("other");
+    expect(subscriptionBucket({ ...dead, planCode: "salon_v3", billingExempt: true })).toBe("other");
+    expect(subscriptionBucket({ ...dead, status: "active" })).toBe("free");
+  });
+});
+

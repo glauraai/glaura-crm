@@ -156,6 +156,7 @@ enum AgentName {
   SENTINEL
   MENTOR
   GTM
+  VIGIE
 }
 
 enum SuggestionKind {
@@ -167,6 +168,7 @@ enum SuggestionKind {
   RELANCE
   PREP_BRIEF
   PLAYBOOK_UPDATE
+  LEAD_REASSIGN
 }
 
 enum SuggestionStatus {
@@ -303,6 +305,7 @@ model Salon {
   airtableRecordUrl String?
 
   lastContactedAt     DateTime?
+  lastInboundLeadAt   DateTime? // latest website callback-form submission — VIGIE's call-back SLA clock
   nextActionAt        DateTime? // next planned touch — feeds "à relancer / priorités"
   priorityDate        DateTime? // hand-pinned "priorité du jour" — surfaces on the assignee's dashboard for that day
   signedAt            DateTime?
@@ -364,6 +367,7 @@ model Salon {
   @@index([arrondissement])
   @@index([assignedToId])
   @@index([assignedToId, priorityDate])
+  @@index([lastInboundLeadAt])
   @@index([nextActionAt])
   @@index([airtableBaseId])
   @@index([archivedAt])
@@ -1285,6 +1289,12 @@ model CrmAutomationConfig {
   igOutboundTemplate    String?  @db.Text // null = code default
   inactivityWarningDays Int      @default(75)
   inactivityReleaseDays Int      @default(90)
+  // VIGIE: payment + inbound-lead watch. Suggest mode: it only creates tasks/suggestions, never acts.
+  vigieEnabled          Boolean  @default(true)
+  vigieLeadSlaMinutes   Int      @default(60) // callback-form lead: first contact within N business minutes
+  vigieDmSlaMinutes     Int      @default(120) // IG/WhatsApp inbound message: reply within N business minutes
+  vigieEscalateHours    Int      @default(24) // still untouched after N wall-clock hours → admin task + reassign suggestion
+  vigieBillingAssigneeId String? // admin who receives payment tasks; null = first active ADMIN
   updatedById           String?
   updatedAt             DateTime @updatedAt
 }

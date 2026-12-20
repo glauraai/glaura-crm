@@ -199,6 +199,13 @@ export default async function SuggestionsPage({
                         {Boolean(proposed.followUpMessage) && <p className="whitespace-pre-wrap text-slate-700"><strong>Relance suggérée :</strong> {String(proposed.followUpMessage)}</p>}
                       </>
                     )}
+                    {s.kind === "LEAD_REASSIGN" && (
+                      <>
+                        {Boolean(proposed.reason) && <p className="whitespace-pre-wrap text-slate-700"><strong>Pourquoi :</strong> {String(proposed.reason)}</p>}
+                        {typeof proposed.hoursUntouched === "number" && <p><strong>Sans contact depuis :</strong> {proposed.hoursUntouched} h</p>}
+                        <p className="text-xs text-slate-500">Valider réassigne le lead au prochain commercial (tourniquet, jamais le commercial actuel) et lui crée une tâche de rappel.</p>
+                      </>
+                    )}
                     {s.kind === "PREP_BRIEF" && (
                       <>
                         {Boolean(proposed.recommendedAngle) && <p><strong>Angle conseillé :</strong> {String(proposed.recommendedAngle)}</p>}
