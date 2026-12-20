@@ -33,8 +33,8 @@ function Summary({ r }: { r: BookingsReport }) {
         <span className="text-xl font-semibold tabular-nums text-slate-950">{formatCount(laura.total)}</span>
         <span className="flex flex-wrap gap-2 text-xs font-medium">
           <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">⏳ {laura.pending} en attente</span>
-          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">✅ {laura.validated} validées</span>
-          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700">❌ {laura.cancelled} annulées</span>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">✅ {laura.validated} {laura.validated > 1 ? "validées" : "validée"}</span>
+          <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-700">❌ {laura.cancelled} {laura.cancelled > 1 ? "annulées" : "annulée"}</span>
         </span>
       </div>
       <KpiGrid cols={3}>
