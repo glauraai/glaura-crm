@@ -37,6 +37,8 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
   const decPauseEnabled = crmConfig?.decemberPauseEnabled ?? true;
   const warnDays = crmConfig?.inactivityWarningDays ?? 75;
   const releaseDays = crmConfig?.inactivityReleaseDays ?? 90;
+  const vigieAdmins = await prisma.user.findMany({ where: { active: true, role: "ADMIN" }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, email: true } });
+  const vigieEnabled = crmConfig?.vigieEnabled ?? true;
   const inDecemberPauseNow = decPauseEnabled && isDecemberPause();
   const count = <T extends { _count: { _all: number } }>(rows: T[], pick: (r: T) => unknown, key: unknown) => rows.find(r => pick(r) === key)?._count._all ?? 0;
   const initial = { autoStart: s.autoStart, step0Text: s.step0Text, step1Text: s.step1Text, askPhoneText: s.askPhoneText, step1DelayHours: String(s.step1DelayHours), step2DelayDays: String(s.step2DelayDays), step3DelayDays: String(s.step3DelayDays), sendHourStart: String(s.sendHourStart), sendHourEnd: String(s.sendHourEnd), template1: s.template1, template2: s.template2, templateLang: s.templateLang, calendarUrl: s.calendarUrl ?? "" };
@@ -93,6 +95,33 @@ export default async function AutomationsPage({ searchParams }: { searchParams: 
         <label className="text-xs text-slate-600">
           Retour automatique au pool commun (jours, 90 = 3 mois)
           <input type="number" name="inactivityReleaseDays" min={30} max={180} defaultValue={releaseDays} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+        </label>
+        <div className="md:col-span-2 mt-2 border-t border-slate-100 pt-4">
+          <strong className="block text-sm text-slate-900">VIGIE — paiements & leads entrants</strong>
+          <span className="text-xs text-slate-500">Mode suggestion : VIGIE crée uniquement des tâches CRM et propose des réassignations à valider. Elle ne contacte jamais un salon.</span>
+        </div>
+        <label className="flex items-start gap-2 text-sm text-slate-700 md:col-span-2">
+          <input type="checkbox" name="vigieEnabled" defaultChecked={vigieEnabled} className="mt-0.5" />
+          <span>Activer VIGIE</span>
+        </label>
+        <label className="text-xs text-slate-600">
+          Délai de rappel d’un lead entrant (minutes ouvrées, lun–sam 9h–19h)
+          <input type="number" name="vigieLeadSlaMinutes" min={15} max={1440} defaultValue={crmConfig?.vigieLeadSlaMinutes ?? 60} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+        </label>
+        <label className="text-xs text-slate-600">
+          Délai de réponse Instagram / WhatsApp (minutes ouvrées)
+          <input type="number" name="vigieDmSlaMinutes" min={15} max={1440} defaultValue={crmConfig?.vigieDmSlaMinutes ?? 120} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+        </label>
+        <label className="text-xs text-slate-600">
+          Escalade admin + proposition de réassignation (heures)
+          <input type="number" name="vigieEscalateHours" min={2} max={168} defaultValue={crmConfig?.vigieEscalateHours ?? 24} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900" />
+        </label>
+        <label className="text-xs text-slate-600">
+          Admin responsable des paiements en échec
+          <select name="vigieBillingAssigneeId" defaultValue={crmConfig?.vigieBillingAssigneeId ?? ""} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900">
+            <option value="">Premier admin actif</option>
+            {vigieAdmins.map(a => <option key={a.id} value={a.id}>{a.name ?? a.email}</option>)}
+          </select>
         </label>
         <div className="md:col-span-2">
           <SubmitButton className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
