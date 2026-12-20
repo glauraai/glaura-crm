@@ -26,6 +26,7 @@ export async function loadCommissionView() {
 const FIELDS = [
   "companyName", "name", "isDeleted", "billingExempt", "createdAt", "created_at", "subscriptionPlanCode", "subscriptionPlanName",
   "stripeSubscriptionId", "stripeSubscriptionStatus", "stripeSubscriptionPlanCode", "stripeSubscriptionPlanName", "stripeSubscriptionIsLive",
+  "accountRestricted", "accountRestrictedReason",
 ] as const;
 
 async function fetchSubscriptionsOverview() {
