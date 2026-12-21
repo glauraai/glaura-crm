@@ -1,99 +1,113 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import type { SearchDoc } from "@/lib/playbook-search/core";
+import { parsePlaybook, renderPlaybookHtml, toPlainText, type PlaybookSection } from "./markdown";
 
-// The sales playbook is a static design export (src/content/playbook/index.html)
-// whose content lives in JS literals (PRICING, CATS, OBJ, CH). We evaluate just
-// that data block in an empty sandbox so search and MENTOR stay in sync with
-// whatever is published, without hand-copying the text.
+// The sales playbook is a markdown file (src/content/playbook/playbook.md).
+// Search, MENTOR and the /playbook page all read it, so updating the playbook
+// is just replacing that file.
 
-const PLAYBOOK_HTML = path.join(process.cwd(), "src", "content", "playbook", "index.html");
-const START = "const PRICING";
-const END = "const LABELS";
+export const PLAYBOOK_DIR = path.join(process.cwd(), "src", "content", "playbook");
+const PLAYBOOK_MD = path.join(PLAYBOOK_DIR, "playbook.md");
 
-type RawBlock = {
-  type: string;
-  label?: string;
-  title?: string;
-  text?: string;
-  items?: unknown[];
-  scripts?: { title: string; text: string; warn?: string }[];
-};
-type RawChapter = { id: string; num: string; title: string; hero?: string; goal: string; blocks: RawBlock[] };
-type RawObjection = { id: string; cat: string; q: string; a: string; goal: string };
-type RawData = {
-  PRICING: { name: string; monthly: string; annual: string }[];
-  CATS: { id: string; label: string }[];
-  OBJ: RawObjection[];
-  CH: RawChapter[];
-};
+const OBJECTION_HEADER = /^\*\*([A-Z])\.\s+(.+?)\*\*\s*$/;
 
-export function extractSalesPlaybookData(html: string): RawData {
-  const start = html.indexOf(START);
-  const end = html.indexOf(END, start);
-  if (start < 0 || end < 0) throw new Error("Sales playbook data block not found in index.html");
-  const code = `${html.slice(start, end)}\n({ PRICING, CATS, OBJ, CH });`;
-  return vm.runInNewContext(code, Object.create(null), { timeout: 200 }) as RawData;
+function kindFor(s: PlaybookSection): string {
+  const t = s.title.toLowerCase();
+  if (s.depth === 2) return s.id.startsWith("etape-") ? "Étape" : "Chapitre";
+  if (t.startsWith("fiche récap")) return "Fiche récap";
+  if (/script|phrases d'exemple|trame|barrages/.test(t)) return "Script";
+  if (/erreurs fatales/.test(t)) return "Erreurs";
+  if (/prix|formule/.test(t)) return "Tarifs";
+  return "Méthode";
 }
 
-function itemText(item: unknown): string {
-  if (typeof item === "string") return item;
-  if (item && typeof item === "object") {
-    const o = item as Record<string, unknown>;
-    if (o.situation) return `${o.situation} → ${o.angle}`;
-    if (o.time) return `${o.time} : ${o.text}`;
-  }
-  return "";
-}
-
-function chapterDocs(c: RawChapter): SearchDoc[] {
-  const section = `${c.num} · ${c.title}`;
-  const docs: SearchDoc[] = [{ key: `c:${c.id}`, kind: "Étape", title: c.hero ?? c.title, body: c.goal, section }];
-  c.blocks.forEach((b, i) => {
-    if (b.type === "scenarios") {
-      b.scripts?.forEach((s, k) => docs.push({ key: `s:${c.id}:${i}:${k}`, kind: "Script", title: s.title, body: s.warn ? `${s.text}\n⚠ ${s.warn}` : s.text, section }));
-    } else if (b.type === "script" && b.text) {
-      docs.push({ key: `s:${c.id}:${i}`, kind: "Script", title: b.title ?? b.label ?? "Script", body: b.text, section });
-    } else if (b.items?.length && b.type !== "wow") {
-      const kind = b.type === "checklist" ? "Checklist" : "Méthode";
-      docs.push({ key: `b:${c.id}:${i}`, kind, title: b.label ?? c.title, body: b.items.map((x) => `• ${itemText(x)}`).join("\n"), section });
-    } else if (["quote", "callout", "note", "tip", "obtain"].includes(b.type) && b.text) {
-      docs.push({ key: `t:${c.id}:${i}`, kind: "Conseil", title: b.label ?? c.title, body: b.text, section });
+/** "Les objections majeures" holds one bold-titled block per objection (A., B., …). */
+function majorObjectionDocs(s: PlaybookSection): SearchDoc[] {
+  const docs: SearchDoc[] = [];
+  let title = "";
+  let lines: string[] = [];
+  const flush = () => {
+    if (title) docs.push({ key: `o:${s.id}:${docs.length}`, kind: "Objection", title, body: toPlainText(lines.join("\n")), section: s.chapter, href: `#${s.id}` });
+    lines = [];
+  };
+  for (const line of s.body.split("\n")) {
+    const m = line.match(OBJECTION_HEADER);
+    if (m) {
+      flush();
+      title = toPlainText(m[2]);
+    } else if (title) {
+      lines.push(line);
     }
-  });
+  }
+  flush();
   return docs;
 }
 
-export function salesPlaybookDocs(data: RawData): SearchDoc[] {
-  const objections = data.OBJ.map((o) => ({
-    key: `o:${o.id}`,
-    kind: "Objection",
-    title: `« ${o.q} »`,
-    body: `${o.a}\n→ Objectif : ${o.goal}`,
-    section: data.CATS.find((c) => c.id === o.cat)?.label ?? "Objections",
-  }));
-  const pricing = {
-    key: "pricing",
-    kind: "Tarifs",
-    title: "Tarifs actuels",
-    body: data.PRICING.map((p) => `• ${p.name} : ${p.monthly} HT/mois · annuel ${p.annual}`).join("\n"),
-    section: "06 · Closing & suivi",
-  };
-  return [...objections, ...data.CH.flatMap(chapterDocs), pricing];
+/** "Les objections du terrain, en bref" is a two-column table: objection | réponse. */
+function tableObjectionDocs(s: PlaybookSection): SearchDoc[] {
+  return s.body
+    .split("\n")
+    .filter((l) => l.startsWith("|") && !/^\|\s*:?-{3,}/.test(l))
+    .slice(1)
+    .map((row) => row.split(/(?<!\\)\|/).slice(1, -1).map((c) => toPlainText(c.trim())))
+    .filter((cells) => cells.length >= 2 && cells[0])
+    .map((cells, i) => ({ key: `o:${s.id}:${i}`, kind: "Objection", title: cells[0], body: cells[1], section: s.chapter, href: `#${s.id}` }));
 }
 
-let cached: SearchDoc[] | null = null;
+function sectionDocs(s: PlaybookSection): SearchDoc[] {
+  const docs: SearchDoc[] = [];
+  const body = toPlainText(s.body);
+  if (body) {
+    const key = /composer-la-formule/.test(s.id) ? "pricing" : `s:${s.id}`;
+    docs.push({ key, kind: kindFor(s), title: s.title, body, section: s.chapter, href: `#${s.id}` });
+  }
+  if (/objections-majeures/.test(s.id)) docs.push(...majorObjectionDocs(s));
+  if (/objections-du-terrain/.test(s.id)) docs.push(...tableObjectionDocs(s));
+  return docs;
+}
 
+export function salesPlaybookDocsFromMarkdown(markdown: string): SearchDoc[] {
+  const { sections } = parsePlaybook(markdown);
+  if (sections.length === 0) throw new Error("Sales playbook has no sections");
+  return sections.flatMap(sectionDocs);
+}
+
+let cachedMarkdown: string | null = null;
+function playbookMarkdown(): string {
+  if (cachedMarkdown === null) cachedMarkdown = readFileSync(PLAYBOOK_MD, "utf8");
+  return cachedMarkdown;
+}
+
+let cachedDocs: SearchDoc[] | null = null;
 /** Search documents for the published sales playbook (read once per process). */
 export function loadSalesPlaybookDocs(): SearchDoc[] {
-  if (!cached) cached = salesPlaybookDocs(extractSalesPlaybookData(readFileSync(PLAYBOOK_HTML, "utf8")));
-  return cached;
+  if (!cachedDocs) cachedDocs = salesPlaybookDocsFromMarkdown(playbookMarkdown());
+  return cachedDocs;
 }
 
-/** Compact text of the sales playbook for the MENTOR system prompt. */
+export type PlaybookTocEntry = { id: string; title: string; depth: 2 | 3 };
+
+let cachedPage: { title: string; html: string; toc: PlaybookTocEntry[] } | null = null;
+/** Rendered HTML + table of contents for the /playbook page. */
+export function loadSalesPlaybookPage() {
+  if (!cachedPage) {
+    const markdown = playbookMarkdown();
+    const { title, sections } = parsePlaybook(markdown);
+    const html = renderPlaybookHtml(markdown, {
+      assetBase: "/playbook-files/",
+      hasAsset: (file) => existsSync(path.join(PLAYBOOK_DIR, path.basename(file))),
+    });
+    const toc = sections.filter((s) => s.depth <= 3).map((s) => ({ id: s.id, title: s.title, depth: s.depth as 2 | 3 }));
+    cachedPage = { title, html, toc };
+  }
+  return cachedPage;
+}
+
+/** Text of the sales playbook for the MENTOR system prompt. */
 export function salesPlaybookPromptContext(): string {
-  return loadSalesPlaybookDocs()
-    .map((d) => `[${d.kind} · ${d.section}] ${d.title}\n${d.body}`)
+  const { sections } = parsePlaybook(playbookMarkdown());
+  return sections
+    .map((s) => `${"#".repeat(s.depth)} ${s.title}\n${toPlainText(s.body)}`.trim())
     .join("\n\n");
 }
