@@ -2,12 +2,12 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { isAdmin, requireMember } from "@/lib/access";
+import { isAdmin, requireInboxMember } from "@/lib/access";
 import { buildAuthorizeUrl, disconnectAccount } from "./connect";
 import { STATE_COOKIE, STATE_TTL_MS, issueState } from "./connect-state";
 
 export async function startInstagramConnect(fd: FormData) {
-  const user = await requireMember();
+  const user = await requireInboxMember();
   let target: string;
   try {
     const { state, cookie } = issueState(user.id);
@@ -21,7 +21,7 @@ export async function startInstagramConnect(fd: FormData) {
 }
 
 export async function disconnectInstagram() {
-  const user = await requireMember();
+  const user = await requireInboxMember();
   try {
     await disconnectAccount(user.id);
   } catch (error) {

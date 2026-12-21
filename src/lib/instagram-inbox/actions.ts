@@ -1,6 +1,6 @@
 "use server";
 import { z } from "zod";
-import { requireInstagramAdmin, requireMember } from "@/lib/access";
+import { requireInboxMember, requireInstagramAdmin } from "@/lib/access";
 import { canAccessConversation } from "./scope";
 import { prisma } from "@/lib/db";
 import { latestIncoming, queueLeadQualification, requireLatestIncoming, persistQualification } from "./qualification-jobs";
@@ -17,7 +17,7 @@ import { normalizeInstagramHandle } from "@/lib/instagram";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-async function inboxAction(fd: FormData, work: (id: string, user: Awaited<ReturnType<typeof requireMember>>) => Promise<void>, authorize = requireInstagramAdmin) {
+async function inboxAction(fd: FormData, work: (id: string, user: Awaited<ReturnType<typeof requireInboxMember>>) => Promise<void>, authorize = requireInstagramAdmin) {
   const user = await authorize();
   const id = typeof fd.get("conversationId") === "string" ? String(fd.get("conversationId")) : "";
   let error: string | null = null;
@@ -50,7 +50,7 @@ export async function replyInstagram(fd: FormData) {
     if (!config) throw new Error("Connexion non configurée.");
     const sent = await metaRequest<{ message_id: string }>(`${config.accountId}/messages`, { method: "POST", body: { recipient: { id: conversation.participantId }, message: { text } } }, config);
     await storeInstagramMessage(config.accountId, { id: sent.message_id, participantId: conversation.participantId, incoming: false, text, sentAt: new Date() }, { providerKey: config.providerKey ?? null, ownerUserId: config.ownerUserId ?? null });
-  }, requireMember);
+  }, requireInboxMember);
 }
 
 export async function linkInstagramSalon(fd: FormData) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ admin: vi.fn(), conversation: vi.fn(), update: vi.fn(), queue: vi.fn(), latest: vi.fn(), qualify: vi.fn(), persist: vi.fn(), transaction: vi.fn(), user: vi.fn(), config: vi.fn(), request: vi.fn(), store: vi.fn() }));
-vi.mock("@/lib/access", () => ({ requireInstagramAdmin: mocks.admin, requireMember: mocks.admin }));
+vi.mock("@/lib/access", () => ({ requireInstagramAdmin: mocks.admin, requireInboxMember: mocks.admin }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, user: { findFirst: mocks.user }, instagramConversation: { findUniqueOrThrow: mocks.conversation, update: mocks.update } } }));
 vi.mock("./client", () => ({ inboxConfig: mocks.config, metaRequest: mocks.request }));
 vi.mock("./store", () => ({ storeInstagramMessage: mocks.store }));

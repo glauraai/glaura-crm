@@ -1,6 +1,7 @@
 import NextAuth, { type Session } from "next-auth";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
+import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { VIEW_AS_COOKIE, canImpersonate, getViewAsSecret, verifyViewAs } from "@/lib/impersonation";
@@ -14,10 +15,20 @@ const ALLOWED_GOOGLE_EMAILS = new Set(
 const isDev = process.env.NODE_ENV !== "production";
 const adminEmail = process.env.CRM_ADMIN_EMAIL ?? "admin@glaura.fr";
 const adminPassword = process.env.CRM_ADMIN_PASSWORD ?? "";
+// Shared Instagram-desk login (role INSTAGRAM): only the Instagram section of the CRM. Disabled while the password is unset.
+const instagramEmail = (process.env.CRM_INSTAGRAM_EMAIL ?? "insta@glaura.fr").trim().toLowerCase();
+const instagramPassword = process.env.CRM_INSTAGRAM_PASSWORD ?? "";
+
+function secretMatches(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return expected.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+}
 
 /** One access rule for sign-in and every session refresh (they used to disagree on the admin email). */
 function isApprovedMember(email: string, member: { accessGrantedAt: Date | null } | null): boolean {
-  return ALLOWED_GOOGLE_EMAILS.has(email) || Boolean(member?.accessGrantedAt) || email === adminEmail.toLowerCase();
+  return ALLOWED_GOOGLE_EMAILS.has(email) || Boolean(member?.accessGrantedAt) || email === adminEmail.toLowerCase()
+    || (Boolean(instagramPassword) && email === instagramEmail);
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -34,6 +45,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const password = typeof credentials?.password === "string" ? credentials.password : "";
         if (!adminPassword || password !== adminPassword) return null;
         return { id: "admin", email: adminEmail, name: "Admin CRM" };
+      },
+    }),
+    Credentials({
+      id: "instagram-password",
+      name: "Accès Instagram",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Mot de passe", type: "password" },
+      },
+      authorize: async (credentials) => {
+        const email = typeof credentials?.email === "string" ? credentials.email.trim().toLowerCase() : "";
+        const password = typeof credentials?.password === "string" ? credentials.password : "";
+        if (email !== instagramEmail || !secretMatches(password, instagramPassword)) return null;
+        return { id: "instagram", email: instagramEmail, name: "Équipe Instagram" };
       },
     }),
     // Dev-only quick login so we can build/test without Google OAuth creds.
@@ -67,6 +92,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const email = (profile?.email ?? user?.email)?.trim().toLowerCase();
       if (account && email) {
         const isPasswordAdmin = account.provider === "admin-password";
+        const isInstagramLogin = account.provider === "instagram-password";
+        const loginRole = isPasswordAdmin ? "ADMIN" : isInstagramLogin ? "INSTAGRAM" : undefined;
         const name = (profile?.name as string) ?? user?.name ?? null;
         const image = (profile?.picture as string) ?? user?.image ?? null;
         const u = await prisma.user.upsert({
@@ -74,10 +101,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           update: {
             name: name ?? undefined,
             image: image ?? undefined,
-            role: isPasswordAdmin ? "ADMIN" : undefined,
+            role: loginRole,
             lastLogin: new Date(),
           },
-          create: { email, name, image, role: isPasswordAdmin || email === "dev@glaura.fr" ? "ADMIN" : "COMMERCIAL" },
+          create: { email, name, image, role: loginRole ?? (email === "dev@glaura.fr" ? "ADMIN" : "COMMERCIAL") },
         });
         token.uid = u.id;
         token.role = u.role;
