@@ -48,6 +48,6 @@ async function fetchSubscriptionsOverview() {
 }
 
 export async function loadSubscriptionsOverview() {
-  const { data, fetchedAt } = await cached(fetchSubscriptionsOverview, ["subscriptions-overview"], { ttl: TTL.subscriptions, tags: [TAGS.subscriptions] });
+  const { data, fetchedAt } = await cached(fetchSubscriptionsOverview, ["subscriptions-overview", "v2"], { ttl: TTL.subscriptions, tags: [TAGS.subscriptions] });
   return { ...data, fetchedAt };
 }

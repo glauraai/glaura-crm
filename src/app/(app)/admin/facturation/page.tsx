@@ -70,6 +70,25 @@ export default async function BillingPage() {
                 </tbody>
               </table>
             </div>
+            <h3 className="pt-2 text-lg font-semibold text-slate-950">Gratuits <span className="text-base font-normal text-slate-500">· {subs.data.summary.free.length}</span></h3>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500"><tr>{["Prestataire", "Formule", "Pourquoi gratuit", "Statut"].map((t) => <th key={t} className="p-4 font-medium">{t}</th>)}</tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {subs.data.summary.free.map((r) => (
+                    <tr key={r.providerId}>
+                      <td className="p-4"><Link href={`/admin/prestataires/${r.providerId}`} className="font-medium text-rose-700">{r.companyName || r.providerId}</Link></td>
+                      <td className="p-4 text-slate-500">{r.planName || r.planCode || "—"}</td>
+                      <td className="p-4">{r.billingExempt
+                        ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Exempté par un admin</span>
+                        : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">Formule gratuite</span>}</td>
+                      <td className="p-4 text-slate-500">{r.status === "trialing" ? "En essai" : "Actif"}</td>
+                    </tr>
+                  ))}
+                  {subs.data.summary.free.length === 0 && <tr><td colSpan={4} className="p-8 text-center text-slate-500">Aucun abonnement gratuit.</td></tr>}
+                </tbody>
+              </table>
+            </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-500"><tr>{["Formule", "Abonnés", "dont essai", "Prix HT / mois", "MRR estimé", "Prestataires"].map((t) => <th key={t} className="p-4 font-medium">{t}</th>)}</tr></thead>
