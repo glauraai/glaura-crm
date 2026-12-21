@@ -32,17 +32,27 @@ export type VigieLeadSweepResult = {
 // Pure helpers
 // ---------------------------------------------------------------------------
 
+export type StageChange = { toStage: string; source: string; createdAt: Date };
+
 export type TouchEvidence = {
   submittedAt: Date;
   activities: ReadonlyArray<{ userId: string | null; createdAt: Date }>;
   tasks: ReadonlyArray<{ doneAt: Date | null; requestKey: string | null }>;
+  stageChanges?: ReadonlyArray<StageChange>;
 };
 
-/** A submission is "touched" once a rep logged an activity, or a non-VIGIE task was completed, after it. */
+/** A stage change a person made (or an agent suggestion a person approved). SYSTEM records don't
+ *  count: the lead route writes its own "created at A_CONTACTER" record milliseconds after the
+ *  submission, and moving a lead back to A_CONTACTER is not handling it. */
+const isHumanStageChange = (c: StageChange) => c.source !== "SYSTEM" && c.toStage !== "A_CONTACTER";
+
+/** A submission is "touched" once, after it, a rep logged an activity, completed a non-VIGIE task,
+ *  or moved the opportunity to another stage (e.g. ENCAISSE after a self-serve conversion). */
 export function isLeadTouched(e: TouchEvidence): boolean {
   const since = e.submittedAt.getTime();
   const hasActivity = e.activities.some((a) => a.userId !== null && a.createdAt.getTime() > since);
   if (hasActivity) return true;
+  if ((e.stageChanges ?? []).some((c) => isHumanStageChange(c) && c.createdAt.getTime() > since)) return true;
   return e.tasks.some((t) => t.doneAt !== null && t.doneAt.getTime() > since && !(t.requestKey ?? "").startsWith(VIGIE_KEY_PREFIX));
 }
 
@@ -170,10 +180,12 @@ export type LeadSalonState = {
   archivedAt: Date | null;
   activities: ReadonlyArray<{ userId: string | null; createdAt: Date }>;
   tasks: ReadonlyArray<{ doneAt: Date | null; requestKey: string | null }>;
+  opportunities?: ReadonlyArray<{ id: string; stage: string; transitions?: ReadonlyArray<StageChange> }>;
 };
 
 function touchedSince(salon: LeadSalonState, submittedAt: Date): boolean {
-  return isLeadTouched({ submittedAt, activities: salon.activities, tasks: salon.tasks });
+  const stageChanges = (salon.opportunities ?? []).flatMap((o) => o.transitions ?? []);
+  return isLeadTouched({ submittedAt, activities: salon.activities, tasks: salon.tasks, stageChanges });
 }
 
 /** Outcome to stamp when an open vigie-lead task should close, or null to keep it. */
@@ -308,6 +320,20 @@ const TOUCH_SELECT = {
   archivedAt: true,
   activities: { where: { userId: { not: null } }, orderBy: { createdAt: "desc" as const }, take: 1, select: { userId: true, createdAt: true } },
   tasks: { where: { doneAt: { not: null } }, orderBy: { doneAt: "desc" as const }, select: { doneAt: true, requestKey: true }, take: 50 },
+  opportunities: {
+    select: {
+      id: true,
+      stage: true,
+      transitions: {
+        where: { source: { not: "SYSTEM" } },
+        orderBy: { createdAt: "desc" as const },
+        select: { toStage: true, source: true, createdAt: true },
+        take: 10,
+      },
+    },
+    orderBy: { updatedAt: "desc" as const },
+    take: 5,
+  },
 };
 
 type LeadSalon = LeadSalonState & {
@@ -318,7 +344,6 @@ type LeadSalon = LeadSalonState & {
   contactEmail: string | null;
   assignedToId: string | null;
   assignedTo: { name: string | null; email: string } | null;
-  opportunities: { id: string; stage: string }[];
 };
 
 async function loadCandidateLeads(now: Date): Promise<LeadSalon[]> {
@@ -334,13 +359,12 @@ async function loadCandidateLeads(now: Date): Promise<LeadSalon[]> {
       contactEmail: true,
       assignedToId: true,
       assignedTo: { select: { name: true, email: true } },
-      opportunities: { select: { id: true, stage: true }, orderBy: { updatedAt: "desc" }, take: 5 },
     },
   });
 }
 
 function leadContext(salon: LeadSalon, submittedAt: Date, minutesLate: number): string {
-  const pipelineStage = salon.opportunities.find((o) => o.stage !== "A_CONTACTER")?.stage ?? null;
+  const pipelineStage = (salon.opportunities ?? []).find((o) => o.stage !== "A_CONTACTER")?.stage ?? null;
   return buildLeadReminderContext({
     salonId: salon.id,
     submittedAt,
@@ -375,7 +399,7 @@ async function proposeReassign(salon: LeadSalon, adminId: string, submittedAt: D
     select: { id: true },
   });
   if (existing) return false;
-  const opp = salon.opportunities.find((o) => o.stage === "A_CONTACTER") ?? salon.opportunities[0];
+  const opp = (salon.opportunities ?? []).find((o) => o.stage === "A_CONTACTER") ?? salon.opportunities?.[0];
   await prisma.agentSuggestion.create({
     data: {
       agent: "VIGIE",

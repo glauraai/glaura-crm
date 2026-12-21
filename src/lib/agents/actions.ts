@@ -473,7 +473,7 @@ export async function reviewSuggestion(fd: FormData) {
       if (!salon) throw new Error("Salon introuvable.");
       // The lead may have been worked since VIGIE proposed this: never take it from a rep who acted.
       // Any stage qualifies (a repeat callback request can come from a salon already in the pipeline).
-      const [activitiesSince, tasksDoneSince] = await Promise.all([
+      const [activitiesSince, tasksDoneSince, stageChangesSince] = await Promise.all([
         tx.activity.count({ where: { salonId: salon.id, userId: { not: null }, createdAt: { gt: suggestion.createdAt } } }),
         tx.salesTask.count({
           where: {
@@ -482,8 +482,17 @@ export async function reviewSuggestion(fd: FormData) {
             OR: [{ requestKey: null }, { NOT: { requestKey: { startsWith: "vigie-" } } }],
           },
         }),
+        // Same rule as VIGIE's "touched": a stage change made by a person (not SYSTEM, not back to A_CONTACTER).
+        tx.stageTransition.count({
+          where: {
+            opportunity: { salonId: salon.id },
+            createdAt: { gt: suggestion.createdAt },
+            source: { not: "SYSTEM" },
+            toStage: { not: "A_CONTACTER" },
+          },
+        }),
       ]);
-      if (salon.archivedAt || activitiesSince > 0 || tasksDoneSince > 0) {
+      if (salon.archivedAt || activitiesSince > 0 || tasksDoneSince > 0 || stageChangesSince > 0) {
         throw new Error("Ce lead a été traité depuis la suggestion : réassignation annulée. Rejetez la suggestion.");
       }
       const reps = await tx.user.findMany({
