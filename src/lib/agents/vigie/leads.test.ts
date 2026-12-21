@@ -52,6 +52,16 @@ describe("isLeadTouched", () => {
   it("true with a non-VIGIE task completed after the submission", () => {
     expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(H), requestKey: null }] })).toBe(true);
   });
+  it("true with a person's stage change after the submission (e.g. moved to ENCAISSE)", () => {
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "ENCAISSE", source: "MANUAL", createdAt: at(2 * H) }] })).toBe(true);
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "PERDU", source: "AGENT_VALIDATED", createdAt: at(H) }] })).toBe(true);
+  });
+  it("ignores system stage records (the route's creation at A_CONTACTER lands ms after the submission) and older ones", () => {
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "A_CONTACTER", source: "SYSTEM", createdAt: at(69) }] })).toBe(false);
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "ENCAISSE", source: "SYSTEM", createdAt: at(H) }] })).toBe(false);
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "A_CONTACTER", source: "MANUAL", createdAt: at(H) }] })).toBe(false);
+    expect(isLeadTouched({ ...base, stageChanges: [{ toStage: "R1_EFFECTUE", source: "MANUAL", createdAt: at(-H) }] })).toBe(false);
+  });
   it("a task completed before the submission does not count", () => {
     expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(-H), requestKey: null }] })).toBe(false);
     expect(isLeadTouched({ ...base, tasks: [{ doneAt: T0, requestKey: null }] })).toBe(false);
