@@ -136,25 +136,59 @@ export function parseAlloWebhook(payload: unknown): ParsedAlloEvent | null {
   };
 }
 
+const ALLO_SPEAKER_LABELS: Record<string, string> = { USER: "Rep", EXTERNAL: "Salon" };
+const ALLO_CALLS_PAGE_SIZE = 50;
+const ALLO_MAX_PAGES = 10;
+
+/** Formats Allo v1 `transcript` turns ({ source, text }) as "Rep: …" / "Salon: …" lines. */
+export function formatAlloTranscript(turns: unknown): string | null {
+  if (!Array.isArray(turns)) return null;
+  const lines = turns
+    .map((turn) => {
+      if (!turn || typeof turn !== "object") return null;
+      const t = turn as Record<string, unknown>;
+      const text = strOrNull(t.text);
+      if (!text) return null;
+      const source = strOrNull(t.source)?.toUpperCase() ?? "";
+      return `${ALLO_SPEAKER_LABELS[source] ?? (source || "?")}: ${text}`;
+    })
+    .filter((line): line is string => Boolean(line));
+  return lines.length ? lines.join("\n") : null;
+}
+
+/**
+ * Fetches a call transcript. Only `GET /v1/api/calls` returns transcripts and it
+ * cannot filter by id, so: resolve the call's Allo number via the v2 item, then
+ * page newest-first until the call id shows up.
+ */
 export async function fetchAlloTranscript(callId: string): Promise<string | null> {
   const apiKey = process.env.ALLO_API_KEY?.trim();
   if (!apiKey) return null;
   const base = (process.env.ALLO_API_BASE_URL?.trim() || "https://api.withallo.com").replace(/\/+$/, "");
-  try {
-    const res = await fetch(`${base}/v2/api/conversations/items/search`, {
-      method: "POST",
-      headers: {
-        Authorization: `Api-Key ${apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ query: callId, limit: 1 }),
+  const get = async (path: string) => {
+    const res = await fetch(`${base}${path}`, {
+      headers: { Authorization: `Api-Key ${apiKey}` },
       signal: AbortSignal.timeout(12_000),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { items?: Array<{ transcript?: string; text?: string }> };
-    const first = data.items?.[0];
-    return strOrNull(first?.transcript) ?? strOrNull(first?.text);
-  } catch {
+    if (!res.ok) throw new Error(`Allo ${path.split("?")[0]} -> HTTP ${res.status}`);
+    return (await res.json()) as { data?: Record<string, unknown> };
+  };
+  try {
+    const item = await get(`/v2/api/conversations/items/${encodeURIComponent(callId)}`);
+    const alloNumber = strOrNull(item.data?.allo_number);
+    if (!alloNumber) return null;
+    for (let page = 0; page < ALLO_MAX_PAGES; page++) {
+      const qs = new URLSearchParams({ allo_number: alloNumber, size: String(ALLO_CALLS_PAGE_SIZE), page: String(page) });
+      const { data } = await get(`/v1/api/calls?${qs}`);
+      const results = Array.isArray(data?.results) ? (data.results as Array<Record<string, unknown>>) : [];
+      const call = results.find((c) => c.id === callId);
+      if (call) return formatAlloTranscript(call.transcript);
+      const pagination = (data?.metadata as { pagination?: { has_next_page?: boolean } } | undefined)?.pagination;
+      if (!pagination?.has_next_page) return null;
+    }
+    return null;
+  } catch (err) {
+    console.warn(`[allo] transcript fetch failed for ${callId}:`, err instanceof Error ? err.message : err);
     return null;
   }
 }
