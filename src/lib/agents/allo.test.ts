@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clearAlloTranscriptCache,
   fetchAlloTranscript,
   formatAlloTranscript,
   parseAlloDurationSeconds,
@@ -126,6 +127,7 @@ describe("fetchAlloTranscript", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    clearAlloTranscriptCache();
   });
 
   function json(body: unknown, status = 200) {
@@ -170,5 +172,22 @@ describe("fetchAlloTranscript", () => {
     vi.stubEnv("ALLO_API_KEY", "k");
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
     expect(await fetchAlloTranscript("cll-3")).toBeNull();
+  });
+
+  it("never calls the API for non-call ids (SMS msg-…)", async () => {
+    vi.stubEnv("ALLO_API_KEY", "k");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchAlloTranscript("msg-1")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("caches results, including misses, so retries do not hit the API again", async () => {
+    vi.stubEnv("ALLO_API_KEY", "k");
+    const fetchMock = vi.fn(async () => json({}, 429));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchAlloTranscript("cll-4")).toBeNull();
+    expect(await fetchAlloTranscript("cll-4")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
