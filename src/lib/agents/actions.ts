@@ -468,15 +468,22 @@ export async function reviewSuggestion(fd: FormData) {
     if (suggestion.kind === "LEAD_REASSIGN" && suggestion.salonId) {
       const salon = await tx.salon.findUnique({
         where: { id: suggestion.salonId },
-        select: { id: true, name: true, assignedToId: true },
+        select: { id: true, name: true, assignedToId: true, archivedAt: true },
       });
       if (!salon) throw new Error("Salon introuvable.");
       // The lead may have been worked since VIGIE proposed this: never take it from a rep who acted.
-      const [stillToContact, touchedSince] = await Promise.all([
-        tx.opportunity.count({ where: { salonId: salon.id, stage: "A_CONTACTER", salon: { archivedAt: null } } }),
+      // Any stage qualifies (a repeat callback request can come from a salon already in the pipeline).
+      const [activitiesSince, tasksDoneSince] = await Promise.all([
         tx.activity.count({ where: { salonId: salon.id, userId: { not: null }, createdAt: { gt: suggestion.createdAt } } }),
+        tx.salesTask.count({
+          where: {
+            salonId: salon.id,
+            doneAt: { gt: suggestion.createdAt },
+            OR: [{ requestKey: null }, { NOT: { requestKey: { startsWith: "vigie-" } } }],
+          },
+        }),
       ]);
-      if (stillToContact === 0 || touchedSince > 0) {
+      if (salon.archivedAt || activitiesSince > 0 || tasksDoneSince > 0) {
         throw new Error("Ce lead a été traité depuis la suggestion : réassignation annulée. Rejetez la suggestion.");
       }
       const reps = await tx.user.findMany({
