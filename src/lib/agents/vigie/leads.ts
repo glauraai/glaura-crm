@@ -7,6 +7,7 @@ export const LEAD_LOOKBACK_DAYS = 14;
 export const DM_REPLY_WINDOW_HOURS = 24;
 export const MAX_NEW_TASKS_PER_SWEEP = 50;
 export const AUTO_CLOSE_OUTCOME = "Résolu automatiquement (VIGIE)";
+export const LEAD_SUPERSEDED_OUTCOME = "Remplacé par une nouvelle demande (VIGIE)";
 export const DM_EXPIRED_OUTCOME = "Fenêtre de réponse 24 h expirée (VIGIE)";
 
 const MINUTE_MS = 60 * 1000;
@@ -32,16 +33,17 @@ export type VigieLeadSweepResult = {
 // ---------------------------------------------------------------------------
 
 export type TouchEvidence = {
-  salonCreatedAt: Date;
+  submittedAt: Date;
   activities: ReadonlyArray<{ userId: string | null; createdAt: Date }>;
   tasks: ReadonlyArray<{ doneAt: Date | null; requestKey: string | null }>;
 };
 
-/** A lead is "touched" once a human logged an activity or completed a (non-VIGIE) task on it. */
+/** A submission is "touched" once a rep logged an activity, or a non-VIGIE task was completed, after it. */
 export function isLeadTouched(e: TouchEvidence): boolean {
-  const hasActivity = e.activities.some((a) => a.userId !== null && a.createdAt.getTime() > e.salonCreatedAt.getTime());
+  const since = e.submittedAt.getTime();
+  const hasActivity = e.activities.some((a) => a.userId !== null && a.createdAt.getTime() > since);
   if (hasActivity) return true;
-  return e.tasks.some((t) => t.doneAt !== null && !(t.requestKey ?? "").startsWith(VIGIE_KEY_PREFIX));
+  return e.tasks.some((t) => t.doneAt !== null && t.doneAt.getTime() > since && !(t.requestKey ?? "").startsWith(VIGIE_KEY_PREFIX));
 }
 
 export type LeadDecision = {
@@ -113,8 +115,21 @@ export function isDmReplyWindowExpired(lastInboundAt: Date | null, now: Date): b
   return lastInboundAt === null || lastInboundAt.getTime() < now.getTime() - DM_REPLY_WINDOW_HOURS * HOUR_MS;
 }
 
-export function leadTaskKey(salonId: string, kind: "remind" | "escalate"): string {
-  return `${LEAD_KEY_PREFIX}${salonId}:${kind}`;
+export type LeadTaskKind = "remind" | "escalate";
+
+export function leadTaskKey(salonId: string, submittedAt: Date, kind: LeadTaskKind): string {
+  return `${LEAD_KEY_PREFIX}${salonId}:${submittedAt.getTime()}:${kind}`;
+}
+
+/** Parses `vigie-lead:{salon}:{ms}:{kind}`; legacy `vigie-lead:{salon}:{kind}` keys yield submittedAtMs null. */
+export function parseLeadTaskKey(key: string | null | undefined): { salonId: string; submittedAtMs: number | null; kind: LeadTaskKind } | null {
+  if (!key || !key.startsWith(LEAD_KEY_PREFIX)) return null;
+  const parts = key.slice(LEAD_KEY_PREFIX.length).split(":");
+  const kind = parts[parts.length - 1];
+  if (kind !== "remind" && kind !== "escalate") return null;
+  if (parts.length === 2) return { salonId: parts[0], submittedAtMs: null, kind };
+  if (parts.length !== 3 || !/^\d+$/.test(parts[1])) return null;
+  return { salonId: parts[0], submittedAtMs: Number(parts[1]), kind };
 }
 
 export function dmTaskKey(conversationId: string, lastInboundAt: Date): string {
@@ -145,8 +160,46 @@ export function dmDisplayName(input: {
   return primary ?? input.salonName ?? "contact inconnu";
 }
 
-export function shouldAutoCloseLeadTask(input: { touched: boolean; hasContactStageOpp: boolean; salonArchived: boolean }): boolean {
-  return input.touched || !input.hasContactStageOpp || input.salonArchived;
+export function shouldAutoCloseLeadTask(input: { touched: boolean; salonArchived: boolean }): boolean {
+  return input.touched || input.salonArchived;
+}
+
+export type LeadSalonState = {
+  createdAt: Date;
+  lastInboundLeadAt: Date | null;
+  archivedAt: Date | null;
+  activities: ReadonlyArray<{ userId: string | null; createdAt: Date }>;
+  tasks: ReadonlyArray<{ doneAt: Date | null; requestKey: string | null }>;
+};
+
+function touchedSince(salon: LeadSalonState, submittedAt: Date): boolean {
+  return isLeadTouched({ submittedAt, activities: salon.activities, tasks: salon.tasks });
+}
+
+/** Outcome to stamp when an open vigie-lead task should close, or null to keep it. */
+export function leadTaskCloseOutcome(key: string | null | undefined, salon: LeadSalonState | null): string | null {
+  if (!salon) return AUTO_CLOSE_OUTCOME;
+  const parsed = parseLeadTaskKey(key);
+  const current = leadSubmissionAt(salon.createdAt, salon.lastInboundLeadAt);
+  const taskSubmittedAt = parsed?.submittedAtMs != null ? new Date(parsed.submittedAtMs) : null;
+  const archived = salon.archivedAt !== null;
+  if (taskSubmittedAt && shouldAutoCloseLeadTask({ touched: touchedSince(salon, taskSubmittedAt), salonArchived: archived })) {
+    return AUTO_CLOSE_OUTCOME;
+  }
+  if (archived) return AUTO_CLOSE_OUTCOME;
+  if (!taskSubmittedAt || taskSubmittedAt.getTime() !== current.getTime()) return LEAD_SUPERSEDED_OUTCOME;
+  return null;
+}
+
+/** A pending reassign suggestion is stale once its lead is touched/archived/gone or a newer submission arrived. */
+export function shouldExpireLeadSuggestion(input: { suggestionCreatedAt: Date; salon: LeadSalonState | null }): boolean {
+  const { salon } = input;
+  if (!salon) return true;
+  const current = leadSubmissionAt(salon.createdAt, salon.lastInboundLeadAt);
+  return (
+    shouldAutoCloseLeadTask({ touched: touchedSince(salon, current), salonArchived: salon.archivedAt !== null }) ||
+    input.suggestionCreatedAt.getTime() < current.getTime()
+  );
 }
 
 /** Closes a DM task when the conversation is handled, answered, gone — or when a newer inbound
@@ -178,25 +231,34 @@ const parisFormat = new Intl.DateTimeFormat("fr-FR", {
   timeStyle: "short",
 });
 
+const parisDate = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short" });
+
 export function formatParis(d: Date): string {
   return parisFormat.format(d);
 }
 
 export function buildLeadReminderContext(input: {
   salonId: string;
-  createdAt: Date;
+  submittedAt: Date;
+  salonCreatedAt: Date;
+  pipelineStage: string | null;
   phone: string | null;
   contactName: string | null;
   contactEmail: string | null;
   minutesLate: number;
 }): string {
   const contact = [input.contactName, input.phone, input.contactEmail].filter(Boolean).join(" · ");
+  const knownSince = input.submittedAt.getTime() - input.salonCreatedAt.getTime() > HOUR_MS;
   return [
-    `Lead reçu via le site le ${formatParis(input.createdAt)} (heure de Paris), aucun contact enregistré depuis.`,
+    `Lead reçu via le site le ${formatParis(input.submittedAt)} (heure de Paris), aucun contact enregistré depuis.`,
+    input.pipelineStage ? `Nouvelle demande de rappel — déjà dans le pipeline (stade : ${input.pipelineStage})` : null,
+    knownSince ? `Salon connu depuis le ${parisDate.format(input.salonCreatedAt)}` : null,
     contact ? `Contact : ${contact}` : "Contact : non renseigné sur la fiche.",
     `Délai de rappel dépassé de ${input.minutesLate} min.`,
     `Fiche : /salons/${input.salonId}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -244,37 +306,11 @@ const TOUCH_SELECT = {
   createdAt: true,
   lastInboundLeadAt: true,
   archivedAt: true,
-  opportunities: { where: { stage: "A_CONTACTER" as const }, select: { id: true }, take: 1 },
   activities: { where: { userId: { not: null } }, orderBy: { createdAt: "desc" as const }, take: 1, select: { userId: true, createdAt: true } },
-  tasks: { where: { doneAt: { not: null } }, select: { doneAt: true, requestKey: true }, take: 50 },
+  tasks: { where: { doneAt: { not: null } }, orderBy: { doneAt: "desc" as const }, select: { doneAt: true, requestKey: true }, take: 50 },
 };
 
-type TouchSalon = {
-  createdAt: Date;
-  lastInboundLeadAt: Date | null;
-  archivedAt: Date | null;
-  opportunities: { id: string }[];
-  activities: { userId: string | null; createdAt: Date }[];
-  tasks: { doneAt: Date | null; requestKey: string | null }[];
-};
-
-function salonTouched(salon: TouchSalon): boolean {
-  return isLeadTouched({
-    salonCreatedAt: leadSubmissionAt(salon.createdAt, salon.lastInboundLeadAt),
-    activities: salon.activities,
-    tasks: salon.tasks,
-  });
-}
-
-function salonShouldCloseLeadWork(salon: TouchSalon): boolean {
-  return shouldAutoCloseLeadTask({
-    touched: salonTouched(salon),
-    hasContactStageOpp: salon.opportunities.length > 0,
-    salonArchived: salon.archivedAt !== null,
-  });
-}
-
-type LeadSalon = TouchSalon & {
+type LeadSalon = LeadSalonState & {
   id: string;
   name: string;
   phone: string | null;
@@ -282,16 +318,13 @@ type LeadSalon = TouchSalon & {
   contactEmail: string | null;
   assignedToId: string | null;
   assignedTo: { name: string | null; email: string } | null;
+  opportunities: { id: string; stage: string }[];
 };
 
 async function loadCandidateLeads(now: Date): Promise<LeadSalon[]> {
   const since = new Date(now.getTime() - LEAD_LOOKBACK_DAYS * DAY_MS);
   return prisma.salon.findMany({
-    where: {
-      archivedAt: null,
-      lastInboundLeadAt: { gte: since },
-      opportunities: { some: { stage: "A_CONTACTER" } },
-    },
+    where: { archivedAt: null, lastInboundLeadAt: { gte: since } },
     select: {
       ...TOUCH_SELECT,
       id: true,
@@ -301,14 +334,18 @@ async function loadCandidateLeads(now: Date): Promise<LeadSalon[]> {
       contactEmail: true,
       assignedToId: true,
       assignedTo: { select: { name: true, email: true } },
+      opportunities: { select: { id: true, stage: true }, orderBy: { updatedAt: "desc" }, take: 5 },
     },
   });
 }
 
 function leadContext(salon: LeadSalon, submittedAt: Date, minutesLate: number): string {
+  const pipelineStage = salon.opportunities.find((o) => o.stage !== "A_CONTACTER")?.stage ?? null;
   return buildLeadReminderContext({
     salonId: salon.id,
-    createdAt: submittedAt,
+    submittedAt,
+    salonCreatedAt: salon.createdAt,
+    pipelineStage,
     phone: salon.phone,
     contactName: salon.contactName,
     contactEmail: salon.contactEmail,
@@ -318,7 +355,7 @@ function leadContext(salon: LeadSalon, submittedAt: Date, minutesLate: number): 
 
 async function remindLead(salon: LeadSalon, submittedAt: Date, d: LeadDecision, repId: string, now: Date, budget: Budget) {
   await createTaskIfAbsent(budget, {
-    requestKey: leadTaskKey(salon.id, "remind"),
+    requestKey: leadTaskKey(salon.id, submittedAt, "remind"),
     title: `📞 Lead entrant à rappeler · ${salon.name}`,
     context: leadContext(salon, submittedAt, d.minutesLate),
     assignedToId: repId,
@@ -327,18 +364,18 @@ async function remindLead(salon: LeadSalon, submittedAt: Date, d: LeadDecision, 
   });
 }
 
-async function proposeReassign(salon: LeadSalon, adminId: string, hoursUntouched: number, now: Date, cfg: VigieConfig): Promise<boolean> {
-  const cutoff = new Date(now.getTime() - cfg.escalateHours * HOUR_MS);
-  const recent = await prisma.agentSuggestion.findFirst({
+async function proposeReassign(salon: LeadSalon, adminId: string, submittedAt: Date, hoursUntouched: number): Promise<boolean> {
+  const existing = await prisma.agentSuggestion.findFirst({
     where: {
       agent: "VIGIE",
       kind: "LEAD_REASSIGN",
       salonId: salon.id,
-      OR: [{ status: "PENDING" }, { createdAt: { gte: cutoff } }, { reviewedAt: { gte: cutoff } }],
+      OR: [{ status: "PENDING" }, { createdAt: { gte: submittedAt } }],
     },
     select: { id: true },
   });
-  if (recent) return false;
+  if (existing) return false;
+  const opp = salon.opportunities.find((o) => o.stage === "A_CONTACTER") ?? salon.opportunities[0];
   await prisma.agentSuggestion.create({
     data: {
       agent: "VIGIE",
@@ -346,17 +383,18 @@ async function proposeReassign(salon: LeadSalon, adminId: string, hoursUntouched
       targetType: "SALON",
       targetId: salon.id,
       salonId: salon.id,
-      opportunityId: salon.opportunities[0]?.id ?? null,
+      opportunityId: opp?.id ?? null,
       assignedToId: adminId,
       title: `Réassigner le lead · ${salon.name}`,
       proposedPayload: {
         fromUserId: salon.assignedToId,
         reason: `Lead entrant non traité depuis ${hoursUntouched} h`,
         hoursUntouched,
+        submittedAt: submittedAt.toISOString(),
       } as unknown as Prisma.InputJsonValue,
       generationReport: {
         actionsTaken: ["Détection d’un lead entrant sans contact (VIGIE)", "Création d’une tâche d’escalade pour l’admin"],
-        assumptions: ["Aucune activité commerciale ni tâche terminée enregistrée depuis la réception du lead"],
+        assumptions: ["Aucune activité commerciale ni tâche terminée enregistrée depuis la dernière demande du lead"],
         toVerify: ["Le lead a-t-il été contacté hors CRM (téléphone personnel, WhatsApp) ?", "Disponibilité du nouveau responsable"],
         sources: ["Lead site web (Salon)", "Activités", "Tâches commerciales"],
       } as unknown as Prisma.InputJsonValue,
@@ -371,19 +409,18 @@ async function escalateLead(
   d: LeadDecision,
   adminId: string,
   now: Date,
-  cfg: VigieConfig,
   budget: Budget,
 ): Promise<{ escalated: boolean; suggested: boolean }> {
   const owner = salon.assignedTo ? (salon.assignedTo.name ?? salon.assignedTo.email) : "aucun";
   const escalated = await createTaskIfAbsent(budget, {
-    requestKey: leadTaskKey(salon.id, "escalate"),
+    requestKey: leadTaskKey(salon.id, submittedAt, "escalate"),
     title: `🚨 Lead entrant non traité depuis ${d.hoursUntouched} h · ${salon.name}`,
     context: `${leadContext(salon, submittedAt, d.minutesLate)}\nResponsable actuel : ${owner}. Une suggestion de réassignation est disponible dans /suggestions.`,
     assignedToId: adminId,
     dueAt: now,
     salonId: salon.id,
   });
-  const suggested = await proposeReassign(salon, adminId, d.hoursUntouched, now, cfg);
+  const suggested = await proposeReassign(salon, adminId, submittedAt, d.hoursUntouched);
   return { escalated, suggested };
 }
 
@@ -391,7 +428,7 @@ async function handleLead(salon: LeadSalon, now: Date, cfg: VigieConfig, adminId
   const submittedAt = leadSubmissionAt(salon.createdAt, salon.lastInboundLeadAt);
   const d = decideLeadAction({
     createdAt: submittedAt,
-    touched: salonTouched(salon),
+    touched: isLeadTouched({ submittedAt, activities: salon.activities, tasks: salon.tasks }),
     now,
     slaMinutes: cfg.leadSlaMinutes,
     escalateHours: cfg.escalateHours,
@@ -399,7 +436,7 @@ async function handleLead(salon: LeadSalon, now: Date, cfg: VigieConfig, adminId
   });
   const repId = salon.assignedToId ?? adminId;
   if (d.remind && repId) await remindLead(salon, submittedAt, d, repId, now, budget);
-  const esc = d.escalate && adminId ? await escalateLead(salon, submittedAt, d, adminId, now, cfg, budget) : null;
+  const esc = d.escalate && adminId ? await escalateLead(salon, submittedAt, d, adminId, now, budget) : null;
   return { overdue: d.remind, escalated: esc?.escalated ?? false, suggested: esc?.suggested ?? false };
 }
 
@@ -507,7 +544,7 @@ async function closeTask(id: string, now: Date, outcome: string): Promise<boolea
 
 const uniqueIds = (ids: ReadonlyArray<string | null>): string[] => [...new Set(ids.filter((s): s is string => !!s))];
 
-async function loadTouchSalons(ids: string[]): Promise<Map<string, TouchSalon>> {
+async function loadTouchSalons(ids: string[]): Promise<Map<string, LeadSalonState>> {
   if (ids.length === 0) return new Map();
   const salons = await prisma.salon.findMany({ where: { id: { in: ids } }, select: { ...TOUCH_SELECT, id: true } });
   return new Map(salons.map((s) => [s.id, s]));
@@ -516,33 +553,29 @@ async function loadTouchSalons(ids: string[]): Promise<Map<string, TouchSalon>> 
 async function closeLeadTasks(now: Date): Promise<{ closed: number; expired: number }> {
   const tasks = await prisma.salesTask.findMany({
     where: { doneAt: null, requestKey: { startsWith: LEAD_KEY_PREFIX } },
-    select: { id: true, salonId: true },
+    select: { id: true, salonId: true, requestKey: true },
     take: 500,
   });
   const suggestions = await prisma.agentSuggestion.findMany({
     where: { agent: "VIGIE", kind: "LEAD_REASSIGN", status: "PENDING" },
-    select: { id: true, salonId: true },
+    select: { id: true, salonId: true, createdAt: true },
     take: 500,
   });
   const salons = await loadTouchSalons(uniqueIds([...tasks.map((t) => t.salonId), ...suggestions.map((s) => s.salonId)]));
-  const shouldClose = (salonId: string | null) => {
-    const salon = salonId ? salons.get(salonId) : undefined;
-    return salon ? salonShouldCloseLeadWork(salon) : true;
-  };
+  const lookup = (salonId: string | null) => (salonId ? (salons.get(salonId) ?? null) : null);
 
   let closed = 0;
-  for (const task of tasks.filter((t) => shouldClose(t.salonId))) {
+  for (const task of tasks) {
+    const outcome = leadTaskCloseOutcome(task.requestKey, lookup(task.salonId));
+    if (!outcome) continue;
     try {
-      closed += (await closeTask(task.id, now, AUTO_CLOSE_OUTCOME)) ? 1 : 0;
+      closed += (await closeTask(task.id, now, outcome)) ? 1 : 0;
     } catch (err) {
       console.error(`${LOG} auto-close lead task ${task.id} failed`, err);
     }
   }
-  const expired = await expireSuggestions(
-    suggestions.filter((s) => shouldClose(s.salonId)),
-    now,
-  );
-  return { closed, expired };
+  const stale = suggestions.filter((s) => shouldExpireLeadSuggestion({ suggestionCreatedAt: s.createdAt, salon: lookup(s.salonId) }));
+  return { closed, expired: await expireSuggestions(stale, now) };
 }
 
 async function expireSuggestions(suggestions: { id: string }[], now: Date): Promise<number> {
@@ -555,7 +588,7 @@ async function expireSuggestions(suggestions: { id: string }[], now: Date): Prom
           status: "REJECTED",
           reviewedAt: now,
           reviewedById: null,
-          appliedPayload: { autoExpired: true, reason: "Lead traité ou sorti de « À contacter » (VIGIE)" },
+          appliedPayload: { autoExpired: true, reason: "Lead traité, archivé ou remplacé par une nouvelle demande (VIGIE)" },
         },
       });
       expired += res.count;

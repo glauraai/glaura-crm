@@ -26,6 +26,9 @@ import {
   isDmAwaitingReply,
   isLeadTouched,
   leadTaskKey,
+  leadTaskCloseOutcome,
+  parseLeadTaskKey,
+  shouldExpireLeadSuggestion,
   resolveDmAssigneeId,
   runVigieLeadSweep,
   shouldAutoCloseDmTask,
@@ -38,19 +41,23 @@ const T0 = new Date("2026-12-15T09:00:00Z");
 const at = (ms: number) => new Date(T0.getTime() + ms);
 
 describe("isLeadTouched", () => {
-  const base = { salonCreatedAt: T0, activities: [], tasks: [] };
+  const base = { submittedAt: T0, activities: [], tasks: [] };
   it("false with nothing", () => expect(isLeadTouched(base)).toBe(false));
-  it("true with a human activity after creation", () => {
+  it("true with a human activity after the submission", () => {
     expect(isLeadTouched({ ...base, activities: [{ userId: "u1", createdAt: at(H) }] })).toBe(true);
   });
   it("ignores system activities (no user) and older ones", () => {
     expect(isLeadTouched({ ...base, activities: [{ userId: null, createdAt: at(H) }, { userId: "u1", createdAt: at(-H) }] })).toBe(false);
   });
-  it("true with a completed non-VIGIE task", () => {
+  it("true with a non-VIGIE task completed after the submission", () => {
     expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(H), requestKey: null }] })).toBe(true);
   });
+  it("a task completed before the submission does not count", () => {
+    expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(-H), requestKey: null }] })).toBe(false);
+    expect(isLeadTouched({ ...base, tasks: [{ doneAt: T0, requestKey: null }] })).toBe(false);
+  });
   it("ignores completed VIGIE tasks and open tasks", () => {
-    expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(H), requestKey: "vigie-lead:s:remind" }, { doneAt: null, requestKey: "x" }] })).toBe(false);
+    expect(isLeadTouched({ ...base, tasks: [{ doneAt: at(H), requestKey: "vigie-lead:s:1:remind" }, { doneAt: null, requestKey: "x" }] })).toBe(false);
   });
 });
 
@@ -138,11 +145,10 @@ describe("DM reply window", () => {
 });
 
 describe("auto-close decisions", () => {
-  it("lead tasks close when touched, left A_CONTACTER or archived", () => {
-    expect(shouldAutoCloseLeadTask({ touched: true, hasContactStageOpp: true, salonArchived: false })).toBe(true);
-    expect(shouldAutoCloseLeadTask({ touched: false, hasContactStageOpp: false, salonArchived: false })).toBe(true);
-    expect(shouldAutoCloseLeadTask({ touched: false, hasContactStageOpp: true, salonArchived: true })).toBe(true);
-    expect(shouldAutoCloseLeadTask({ touched: false, hasContactStageOpp: true, salonArchived: false })).toBe(false);
+  it("lead tasks close when touched or archived, not when merely leaving A_CONTACTER", () => {
+    expect(shouldAutoCloseLeadTask({ touched: true, salonArchived: false })).toBe(true);
+    expect(shouldAutoCloseLeadTask({ touched: false, salonArchived: true })).toBe(true);
+    expect(shouldAutoCloseLeadTask({ touched: false, salonArchived: false })).toBe(false);
   });
   it("dm tasks close when conversation is gone, resolved, waiting or answered", () => {
     const open = { id: "c1", resolvedAt: null, waitingAt: null, lastInboundAt: T0, lastMessageAt: T0 };
@@ -161,9 +167,16 @@ describe("auto-close decisions", () => {
 
 describe("formatting helpers", () => {
   it("builds keys", () => {
-    expect(leadTaskKey("s1", "remind")).toBe("vigie-lead:s1:remind");
-    expect(leadTaskKey("s1", "escalate")).toBe("vigie-lead:s1:escalate");
+    expect(leadTaskKey("s1", T0, "remind")).toBe(`vigie-lead:s1:${T0.getTime()}:remind`);
+    expect(leadTaskKey("s1", T0, "escalate")).toBe(`vigie-lead:s1:${T0.getTime()}:escalate`);
     expect(dmTaskKey("c1", T0)).toBe(`vigie-dm:c1:${T0.getTime()}`);
+  });
+  it("parses new and legacy lead keys", () => {
+    expect(parseLeadTaskKey(`vigie-lead:s1:${T0.getTime()}:escalate`)).toEqual({ salonId: "s1", submittedAtMs: T0.getTime(), kind: "escalate" });
+    expect(parseLeadTaskKey("vigie-lead:s1:remind")).toEqual({ salonId: "s1", submittedAtMs: null, kind: "remind" });
+    expect(parseLeadTaskKey("vigie-dm:c1:123")).toBeNull();
+    expect(parseLeadTaskKey("vigie-lead:s1:abc:remind")).toBeNull();
+    expect(parseLeadTaskKey(null)).toBeNull();
   });
   it("truncates excerpts to 200 chars and flattens whitespace", () => {
     expect(excerpt("a\n\n b")).toBe("a b");
@@ -180,11 +193,68 @@ describe("formatting helpers", () => {
     expect(dmDisplayName({ channel: "instagram", username: null, phone: null, salonName: null })).toBe("contact inconnu");
   });
   it("renders the callback context in French with Paris time and link", () => {
-    const ctx = buildLeadReminderContext({ salonId: "s1", createdAt: T0, phone: "+33611", contactName: "Léa", contactEmail: null, minutesLate: 12 });
+    const ctx = buildLeadReminderContext({ salonId: "s1", submittedAt: T0, salonCreatedAt: T0, pipelineStage: null, phone: "+33611", contactName: "Léa", contactEmail: null, minutesLate: 12 });
     expect(ctx).toContain("10:00");
     expect(ctx).toContain("Léa · +33611");
     expect(ctx).toContain("12 min");
     expect(ctx).toContain("/salons/s1");
+    expect(ctx).not.toContain("Nouvelle demande");
+    expect(ctx).not.toContain("Salon connu");
+  });
+  it("flags a repeat request already in the pipeline and a known salon", () => {
+    const ctx = buildLeadReminderContext({
+      salonId: "s1",
+      submittedAt: at(48 * H),
+      salonCreatedAt: T0,
+      pipelineStage: "PERDU",
+      phone: null,
+      contactName: null,
+      contactEmail: null,
+      minutesLate: 5,
+    });
+    expect(ctx).toContain("Nouvelle demande de rappel — déjà dans le pipeline (stade : PERDU)");
+    expect(ctx).toContain("Salon connu depuis le 15/12/2026");
+  });
+  it("does not say 'known since' when the salon was created within 1h of the submission", () => {
+    const ctx = buildLeadReminderContext({ salonId: "s1", submittedAt: at(30 * 60_000), salonCreatedAt: T0, pipelineStage: null, phone: null, contactName: null, contactEmail: null, minutesLate: 5 });
+    expect(ctx).not.toContain("Salon connu");
+  });
+});
+
+describe("lead task / suggestion lifecycle decisions", () => {
+  const sub = at(48 * H);
+  const salon = (over: Record<string, unknown> = {}) => ({
+    archivedAt: null,
+    createdAt: T0,
+    lastInboundLeadAt: sub,
+    activities: [],
+    tasks: [],
+    ...over,
+  });
+  const key = (ms: number | null) => (ms === null ? "vigie-lead:s1:remind" : `vigie-lead:s1:${ms}:remind`);
+
+  it("keeps a current, untouched task open", () => {
+    expect(leadTaskCloseOutcome(key(sub.getTime()), salon())).toBeNull();
+  });
+  it("closes when the salon is missing or archived", () => {
+    expect(leadTaskCloseOutcome(key(sub.getTime()), null)).toBe("Résolu automatiquement (VIGIE)");
+    expect(leadTaskCloseOutcome(key(sub.getTime()), salon({ archivedAt: sub }))).toBe("Résolu automatiquement (VIGIE)");
+  });
+  it("closes when touched since the submission", () => {
+    expect(leadTaskCloseOutcome(key(sub.getTime()), salon({ activities: [{ userId: "u", createdAt: at(49 * H) }] }))).toBe("Résolu automatiquement (VIGIE)");
+  });
+  it("closes a task from an older submission as superseded, even if untouched", () => {
+    expect(leadTaskCloseOutcome(key(T0.getTime()), salon())).toBe("Remplacé par une nouvelle demande (VIGIE)");
+  });
+  it("closes legacy-format keys as superseded", () => {
+    expect(leadTaskCloseOutcome(key(null), salon())).toBe("Remplacé par une nouvelle demande (VIGIE)");
+  });
+  it("expires suggestions that predate the current submission, or whose lead is handled/archived", () => {
+    expect(shouldExpireLeadSuggestion({ suggestionCreatedAt: at(49 * H), salon: salon() })).toBe(false);
+    expect(shouldExpireLeadSuggestion({ suggestionCreatedAt: at(24 * H), salon: salon() })).toBe(true);
+    expect(shouldExpireLeadSuggestion({ suggestionCreatedAt: at(49 * H), salon: salon({ archivedAt: sub }) })).toBe(true);
+    expect(shouldExpireLeadSuggestion({ suggestionCreatedAt: at(49 * H), salon: salon({ activities: [{ userId: "u", createdAt: at(50 * H) }] }) })).toBe(true);
+    expect(shouldExpireLeadSuggestion({ suggestionCreatedAt: at(49 * H), salon: null })).toBe(true);
   });
 });
 
@@ -202,7 +272,7 @@ describe("runVigieLeadSweep", () => {
     lastInboundLeadAt: T0,
     assignedToId: "rep1",
     assignedTo: { name: "Rep Un", email: "rep1@x.fr" },
-    opportunities: [{ id: `o-${id}` }],
+    opportunities: [{ id: `o-${id}`, stage: "A_CONTACTER" }],
     activities: [],
     tasks: [],
     ...over,
@@ -239,7 +309,7 @@ describe("runVigieLeadSweep", () => {
     const res = await runVigieLeadSweep(now);
     expect(res).toMatchObject({ callbackOverdue: 1, escalated: 1, suggestionsCreated: 1 });
     const keys = db.salesTask.upsert.mock.calls.map((c) => c[0].where.requestKey);
-    expect(keys).toEqual(["vigie-lead:s1:remind", "vigie-lead:s1:escalate"]);
+    expect(keys).toEqual([`vigie-lead:s1:${T0.getTime()}:remind`, `vigie-lead:s1:${T0.getTime()}:escalate`]);
     const remind = db.salesTask.upsert.mock.calls[0][0].create;
     expect(remind).toMatchObject({ assignedToId: "rep1", salonId: "s1", title: "📞 Lead entrant à rappeler · Salon s1" });
     const esc = db.salesTask.upsert.mock.calls[1][0].create;
@@ -251,7 +321,7 @@ describe("runVigieLeadSweep", () => {
       salonId: "s1",
       opportunityId: "o-s1",
       assignedToId: "admin1",
-      proposedPayload: { fromUserId: "rep1", hoursUntouched: 30 },
+      proposedPayload: { fromUserId: "rep1", hoursUntouched: 30, submittedAt: T0.toISOString() },
     });
   });
 
@@ -305,7 +375,7 @@ describe("runVigieLeadSweep", () => {
     const res = await runVigieLeadSweep(now);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("[VIGIE leads]"), expect.anything());
     expect(res.callbackOverdue).toBe(1);
-    expect(db.salesTask.upsert.mock.calls.some((c) => c[0].where.requestKey === "vigie-lead:good:remind")).toBe(true);
+    expect(db.salesTask.upsert.mock.calls.some((c) => c[0].where.requestKey === `vigie-lead:good:${T0.getTime()}:remind`)).toBe(true);
   });
 
   const conv = (over: Record<string, unknown> = {}) => ({
@@ -357,11 +427,11 @@ describe("runVigieLeadSweep", () => {
 
   it("auto-closes resolved lead and dm tasks", async () => {
     db.salesTask.findMany
-      .mockResolvedValueOnce([{ id: "t1", salonId: "s1" }])
+      .mockResolvedValueOnce([{ id: "t1", salonId: "s1", requestKey: `vigie-lead:s1:${T0.getTime()}:remind` }])
       .mockResolvedValueOnce([{ id: "t2", requestKey: `vigie-dm:c1:${T0.getTime()}`, instagramConversationId: "c1" }, { id: "t3", requestKey: `vigie-dm:c2:${at(29 * H).getTime()}`, instagramConversationId: "c2" }]);
     db.salon.findMany
       .mockResolvedValueOnce([
-        { id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, opportunities: [], activities: [], tasks: [] },
+        { id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, activities: [{ userId: "u", createdAt: at(H) }], tasks: [] },
       ])
       .mockResolvedValue([]);
     db.instagramConversation.findMany
@@ -407,19 +477,18 @@ describe("runVigieLeadSweep", () => {
     });
   });
 
-  it("dedupes LEAD_REASSIGN against any suggestion within the escalation window", async () => {
+  it("dedupes LEAD_REASSIGN per submission: pending, or any created since submittedAt", async () => {
     db.salon.findMany.mockResolvedValueOnce([leadSalon("s1")]);
     await runVigieLeadSweep(now);
     const where = db.agentSuggestion.findFirst.mock.calls[0][0].where;
     expect(where).toMatchObject({ agent: "VIGIE", kind: "LEAD_REASSIGN", salonId: "s1" });
-    const cutoff = new Date(now.getTime() - 24 * H);
-    expect(where.OR).toEqual([{ status: "PENDING" }, { createdAt: { gte: cutoff } }, { reviewedAt: { gte: cutoff } }]);
+    expect(where.OR).toEqual([{ status: "PENDING" }, { createdAt: { gte: T0 } }]);
   });
 
-  it("expires pending reassign suggestions once the lead is handled", async () => {
-    db.agentSuggestion.findMany.mockResolvedValue([{ id: "sg1", salonId: "s1" }]);
+  it("expires pending suggestions once the lead is touched since the submission", async () => {
+    db.agentSuggestion.findMany.mockResolvedValue([{ id: "sg1", salonId: "s1", createdAt: at(H) }]);
     db.salon.findMany
-      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, opportunities: [{ id: "o" }], activities: [{ userId: "u", createdAt: at(H) }], tasks: [] }])
+      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, activities: [{ userId: "u", createdAt: at(2 * H) }], tasks: [] }])
       .mockResolvedValue([]);
     const res = await runVigieLeadSweep(now);
     expect(res.suggestionsExpired).toBe(1);
@@ -434,8 +503,83 @@ describe("runVigieLeadSweep", () => {
     });
   });
 
-  it("restarts the SLA clock on a repeat submission (lastInboundLeadAt) and judges touch after it", async () => {
-    // created 30h ago, resubmitted 10 min ago: not late; an activity between the two does not count as touch.
+  it("expires a pending suggestion that predates a newer submission", async () => {
+    db.agentSuggestion.findMany.mockResolvedValue([{ id: "sg1", salonId: "s1", createdAt: at(H) }]);
+    db.salon.findMany
+      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: at(10 * H), archivedAt: null, activities: [], tasks: [] }])
+      .mockResolvedValue([]);
+    const res = await runVigieLeadSweep(now);
+    expect(res.suggestionsExpired).toBe(1);
+  });
+
+  it("keeps a current pending suggestion", async () => {
+    db.agentSuggestion.findMany.mockResolvedValue([{ id: "sg1", salonId: "s1", createdAt: at(2 * H) }]);
+    db.salon.findMany
+      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, activities: [], tasks: [] }])
+      .mockResolvedValue([]);
+    const res = await runVigieLeadSweep(now);
+    expect(res.suggestionsExpired).toBe(0);
+  });
+
+  it("does not require A_CONTACTER: queries every recent submission", async () => {
+    await runVigieLeadSweep(now);
+    const where = db.salon.findMany.mock.calls[0][0].where;
+    expect(where).toEqual({ archivedAt: null, lastInboundLeadAt: { gte: new Date(now.getTime() - 14 * 24 * H) } });
+  });
+
+  it("reminds a repeat request on a PERDU salon and says it is already in the pipeline", async () => {
+    const sub = new Date(now.getTime() - 3 * H);
+    db.salon.findMany.mockResolvedValueOnce([
+      leadSalon("s1", { lastInboundLeadAt: sub, opportunities: [{ id: "o1", stage: "PERDU" }], tasks: [{ doneAt: at(H), requestKey: null }] }),
+    ]);
+    const res = await runVigieLeadSweep(now);
+    expect(res.callbackOverdue).toBe(1);
+    const call = db.salesTask.upsert.mock.calls[0][0];
+    expect(call.where.requestKey).toBe(`vigie-lead:s1:${sub.getTime()}:remind`);
+    expect(call.create.context).toContain("Nouvelle demande de rappel — déjà dans le pipeline (stade : PERDU)");
+    expect(call.create.context).toContain("Salon connu depuis le");
+  });
+
+  it("a second submission after a completed reminder gets a new-key reminder and closes the old task", async () => {
+    const sub2 = new Date(now.getTime() - 3 * H);
+    db.salesTask.findMany
+      .mockResolvedValueOnce([{ id: "old", salonId: "s1", requestKey: `vigie-lead:s1:${T0.getTime()}:remind` }])
+      .mockResolvedValue([]);
+    db.salon.findMany
+      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: sub2, archivedAt: null, activities: [], tasks: [] }])
+      .mockResolvedValueOnce([leadSalon("s1", { lastInboundLeadAt: sub2 })])
+      .mockResolvedValue([]);
+    await runVigieLeadSweep(now);
+    expect(db.salesTask.updateMany).toHaveBeenCalledWith({
+      where: { id: "old", doneAt: null },
+      data: { doneAt: now, outcome: "Remplacé par une nouvelle demande (VIGIE)" },
+    });
+    expect(db.salesTask.upsert.mock.calls[0][0].where.requestKey).toBe(`vigie-lead:s1:${sub2.getTime()}:remind`);
+  });
+
+  it("closes legacy-format open lead tasks as superseded", async () => {
+    db.salesTask.findMany
+      .mockResolvedValueOnce([{ id: "l1", salonId: "s1", requestKey: "vigie-lead:s1:remind" }, { id: "l2", salonId: "s1", requestKey: "vigie-lead:s1:escalate" }])
+      .mockResolvedValue([]);
+    db.salon.findMany
+      .mockResolvedValueOnce([{ id: "s1", createdAt: T0, lastInboundLeadAt: T0, archivedAt: null, activities: [], tasks: [] }])
+      .mockResolvedValue([]);
+    const res = await runVigieLeadSweep(now);
+    expect(res.tasksAutoClosed).toBe(2);
+    expect(db.salesTask.updateMany).toHaveBeenCalledWith({
+      where: { id: "l1", doneAt: null },
+      data: { doneAt: now, outcome: "Remplacé par une nouvelle demande (VIGIE)" },
+    });
+  });
+
+  it("a task done before the new submission does not count as touched", async () => {
+    const sub = new Date(now.getTime() - 3 * H);
+    db.salon.findMany.mockResolvedValueOnce([leadSalon("s1", { lastInboundLeadAt: sub, tasks: [{ doneAt: at(H), requestKey: null }] })]);
+    const res = await runVigieLeadSweep(now);
+    expect(res.callbackOverdue).toBe(1);
+  });
+
+  it("restarts the SLA clock on a repeat submission and judges touch after it", async () => {
     db.salon.findMany.mockResolvedValueOnce([
       leadSalon("s1", { lastInboundLeadAt: new Date(now.getTime() - 10 * 60_000), activities: [{ userId: "u", createdAt: at(H) }] }),
     ]);
