@@ -9,6 +9,7 @@ import { isManagerOrAdmin, requireManager, requireMember } from "@/lib/access";
 import { mapStageToSalonStatus, OPPORTUNITY_STAGE_ORDER, startOfCurrentParisMonth } from "@/lib/pipeline/stages";
 import { canonicalizePhone } from "@/lib/phone";
 import { fetchAlloTranscript } from "./allo";
+import { isEmptyTranscriptFinal } from "./empty-transcript";
 import { runEchoExtraction, twelveMonthsAgo } from "./echo";
 import { generateScoutBriefForSalon } from "./scout";
 import { generateCraftProposalForSalon } from "./craft";
@@ -48,7 +49,16 @@ export async function processTranscriptWithEcho(transcriptId: string) {
     }
   }
   if (!text) text = record.summary?.trim() || "";
-  if (!text) return { empty: true };
+  if (!text) {
+    if (!isEmptyTranscriptFinal(record.occurredAt)) return { empty: true };
+    // Nothing to analyse (unanswered/very short call, SMS): close it for ECHO and MENTOR.
+    const closedAt = new Date();
+    await prisma.transcriptRecord.update({
+      where: { id: record.id },
+      data: { echoProcessedAt: closedAt, mentorProcessedAt: closedAt },
+    });
+    return { empty: true, closed: true };
+  }
 
   const opp =
     record.opportunity ??
