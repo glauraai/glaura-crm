@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { frenchDate } from "@/lib/crm-format";
 import { countSentToday, getConfig, getOutboundQueue, getRecentReplies } from "@/lib/gtm/ig-outbound";
 import { markDmSent, skipDm } from "@/lib/gtm/ig-outbound-actions";
-import { CopyTextButton } from "@/components/CopyTextButton";
+import { OutboundDraft } from "@/components/OutboundDraft";
 import { SubmitButton } from "@/components/SubmitButton";
 
 const card = "rounded-xl border border-slate-200 bg-white p-5";
@@ -40,11 +40,10 @@ export default async function OutboundPage() {
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">Tier {c.tamTier}</span>
           <span className="text-sm text-slate-500">{c.city ?? "Ville inconnue"} · @{c.handle}{c.instagramFollowers != null && ` · ${c.instagramFollowers.toLocaleString("fr-FR")} abonnés`}</span>
         </div>
-        <textarea readOnly aria-label={`Message pour ${c.name}`} value={c.text} rows={4} className={`${input} w-full resize-none bg-slate-50`} />
         <div className="flex flex-wrap items-center gap-2">
-          <CopyTextButton text={c.text} />
+          <OutboundDraft salonName={c.name} formId={`sent-${c.id}`} />
           <a href={`https://ig.me/m/${c.handle}`} target="_blank" rel="noopener noreferrer" className={`${input} font-medium text-slate-700 hover:bg-slate-50`}>Ouvrir sur Instagram</a>
-          <form action={markDmSent}><input type="hidden" name="prospectId" value={c.id} /><SubmitButton className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white">Marquer envoyé</SubmitButton></form>
+          <form id={`sent-${c.id}`} action={markDmSent}><input type="hidden" name="prospectId" value={c.id} /><SubmitButton className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white">Marquer envoyé</SubmitButton></form>
           <form action={skipDm} className="ml-auto flex items-center gap-2"><input type="hidden" name="prospectId" value={c.id} /><select name="reason" aria-label="Raison" defaultValue="MAUVAIS_COMPTE" className={input}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><SubmitButton className={input}>Passer</SubmitButton></form>
         </div>
       </article>)}

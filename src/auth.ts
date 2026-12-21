@@ -51,13 +51,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       id: "instagram-password",
       name: "Accès Instagram",
       credentials: {
-        email: { label: "Email", type: "email" },
         password: { label: "Mot de passe", type: "password" },
       },
+      // Password only, like the admin login: the account is always CRM_INSTAGRAM_EMAIL.
       authorize: async (credentials) => {
-        const email = typeof credentials?.email === "string" ? credentials.email.trim().toLowerCase() : "";
         const password = typeof credentials?.password === "string" ? credentials.password : "";
-        if (email !== instagramEmail || !secretMatches(password, instagramPassword)) return null;
+        if (!secretMatches(password, instagramPassword)) return null;
         return { id: "instagram", email: instagramEmail, name: "Équipe Instagram" };
       },
     }),
