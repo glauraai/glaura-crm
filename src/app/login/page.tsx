@@ -95,7 +95,7 @@ export default async function LoginPage({
             action={async (fd) => {
               "use server";
               try {
-                await signIn("instagram-password", { email: fd.get("email"), password: fd.get("password"), redirectTo: "/instagram" });
+                await signIn("instagram-password", { password: fd.get("password"), redirectTo: "/instagram" });
               } catch (error) {
                 if (error instanceof AuthError) {
                   redirect(`/login?error=${encodeURIComponent(error.type)}`);
@@ -105,19 +105,8 @@ export default async function LoginPage({
             }}
             className="mt-3 space-y-3"
           >
-            <label className="block text-sm font-medium text-slate-700" htmlFor="instagram-email">
-              Email
-            </label>
-            <input
-              id="instagram-email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
-              required
-            />
             <label className="block text-sm font-medium text-slate-700" htmlFor="instagram-password">
-              Mot de passe
+              Mot de passe Instagram
             </label>
             <input
               id="instagram-password"
