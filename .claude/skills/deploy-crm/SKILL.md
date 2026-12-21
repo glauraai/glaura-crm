@@ -56,14 +56,36 @@ bash scripts/build-on-server.sh        # origin/main; or pass a sha
 Roughly 3-5 minutes. It tags `:latest` (what compose runs) and `:sha-<sha>`.
 If it fails, `:latest` still points at the previous good image — do not deploy.
 
+The local ssh session can hang after the build has finished (seen 2026-12-20: image
+built in ~2 min, script still blocked 30 min later). Don't wait on the script —
+confirm the result on the host, and only continue if the revision is the sha you meant
+to ship and the image contains any new migration:
+
+```bash
+ssh root@188.245.250.151 'docker inspect --format "{{index .Config.Labels \"org.opencontainers.image.revision\"}}" ghcr.io/glaura-ai/glaura-crm:latest
+docker run --rm --entrypoint ls ghcr.io/glaura-ai/glaura-crm:latest /app/prisma/migrations | tail -2'
+```
+
+Because the image is built on the host, step 2 *is* the "pull": migrations in step 3
+already run against the new image. Never `docker compose pull` here.
+
 ### 3. Check for schema changes
 
 ```bash
 git diff --name-only <previously-deployed-sha>..HEAD -- prisma/
 ```
 
-If anything under `prisma/migrations/` changed, run migrations BEFORE step 4 and
-tell the user first — this is not automatic:
+If anything under `prisma/migrations/` changed, take a backup, then run migrations
+BEFORE step 4 and tell the user first — this is not automatic. There are no automated
+backups of `glaura_crm`, so the dump is the only way back. The file is root-owned, so
+verify it as root:
+
+```bash
+ssh root@188.245.250.151 'set -e; f=/opt/glaura/glaura-crm/backups/pre-<change>-$(date +%Y%m%d).dump
+su postgres -c "pg_dump -Fc -d glaura_crm" > "$f"; ls -la "$f"; pg_restore -l "$f" | grep -c "TABLE DATA"'
+```
+
+Then migrate:
 
 ```bash
 ssh root@188.245.250.151 'cd /opt/glaura/glaura-crm && docker compose run --rm --no-deps web npx prisma migrate deploy'
@@ -105,8 +127,10 @@ echo "--- http"; curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3102/
 docker compose logs --tail 8 onboarding-worker email-worker'
 ```
 
-Expect three containers `Up`, web `(healthy)`, `/login` returning `200`, and
-both workers logging `polling every 60s`. `Restarting` means it is failing to
+Expect five containers `Up` (web, onboarding-worker, email-worker, agents-worker,
+prospection-worker), web `(healthy)`, `/login` returning `200`, and the onboarding and
+email workers logging `polling every 60s`. The agents worker logs a `VIGIE billing:` and
+a `VIGIE leads:` line every 15 min. `Restarting` means it is failing to
 boot — read the logs before touching anything else.
 
 Report the deployed commit sha and the verification output. Do not claim a
