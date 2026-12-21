@@ -2,21 +2,17 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { requireMember } from "@/lib/access";
 
-// Serves the sales playbook (a static design export copied from
-// staging-1.glaura.ai/design/sales) to signed-in team members only — it lives
-// under src/content, not public/, so it is never reachable without a session.
-// Update it by replacing the files in src/content/playbook.
+// Serves the images referenced by the sales playbook (src/content/playbook/playbook.md)
+// to signed-in team members only — they live under src/content, not public/, so
+// they are never reachable without a session. Drop new images next to playbook.md.
 
 const ROOT = path.join(process.cwd(), "src", "content", "playbook");
 
 const CONTENT_TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
+  ".gif": "image/gif",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
 

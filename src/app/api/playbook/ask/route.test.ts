@@ -80,7 +80,7 @@ describe("POST /api/playbook/ask — commercial scope", () => {
     delete process.env.ANTHROPIC_API_KEY;
     const data = await (await ask({ question: "Elle me dit qu'elle a déjà Planity" })).json();
     expect(data.source).toBe("playbook_static");
-    expect(data.answer).toContain("J'ai déjà Planity");
+    expect(data.answer).toContain("Planity");
   });
 
   it("grounds the AI in the published sales playbook and falls back on error", async () => {
@@ -88,7 +88,7 @@ describe("POST /api/playbook/ask — commercial scope", () => {
     m.haiku.mockResolvedValueOnce({ text: "Réponse", usage: {} });
     await ask({ question: "Que dire si elle veut réfléchir ?", scope: "commercial" });
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Playbook commercial publié");
-    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Je vais réfléchir");
+    expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("Je dois réfléchir");
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("100 SMS");
     expect(m.haiku.mock.calls[0][0].systemPrompt).toContain("0,07 € HT");
     expect(m.haiku.mock.calls[0][0].systemPrompt).not.toMatch(/verbatim/i);
