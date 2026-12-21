@@ -1,6 +1,12 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { parseAlloDurationSeconds, parseAlloWebhook, verifyAlloSignature } from "./allo";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchAlloTranscript,
+  formatAlloTranscript,
+  parseAlloDurationSeconds,
+  parseAlloWebhook,
+  verifyAlloSignature,
+} from "./allo";
 
 describe("verifyAlloSignature (Standard Webhooks / WithAllo)", () => {
   it("verifies Standard Webhooks whsec_<base64> signatures with v1, prefix and rotation list", () => {
@@ -95,5 +101,74 @@ describe("parseAlloWebhook & duration", () => {
       durationSec: 190,
       summary: "Salon intéressé par Laura IA",
     });
+  });
+});
+
+describe("formatAlloTranscript", () => {
+  it("labels rep (USER) and salon (EXTERNAL) turns, one per line", () => {
+    expect(
+      formatAlloTranscript([
+        { source: "USER", text: "Bonjour, je suis Simone." },
+        { source: "EXTERNAL", text: " Allô, oui " },
+        { source: "EXTERNAL", text: "" },
+      ]),
+    ).toBe("Rep: Bonjour, je suis Simone.\nSalon: Allô, oui");
+  });
+
+  it("returns null for empty or non-array input", () => {
+    expect(formatAlloTranscript([])).toBeNull();
+    expect(formatAlloTranscript(undefined)).toBeNull();
+    expect(formatAlloTranscript("x")).toBeNull();
+  });
+});
+
+describe("fetchAlloTranscript", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function json(body: unknown, status = 200) {
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }
+
+  it("returns null without ALLO_API_KEY", async () => {
+    vi.stubEnv("ALLO_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchAlloTranscript("cll-1")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("resolves the Allo number, pages v1 calls and formats the matching transcript", async () => {
+    vi.stubEnv("ALLO_API_KEY", "k");
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/v2/api/conversations/items/cll-2")) return json({ data: { id: "cll-2", allo_number: "+33745809972" } });
+      if (url.includes("page=0")) {
+        return json({ data: { results: [{ id: "cll-9", transcript: [] }], metadata: { pagination: { has_next_page: true } } } });
+      }
+      if (url.includes("page=1")) {
+        return json({
+          data: {
+            results: [{ id: "cll-2", transcript: [{ source: "USER", text: "Allô" }] }],
+            metadata: { pagination: { has_next_page: false } },
+          },
+        });
+      }
+      return json({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await fetchAlloTranscript("cll-2")).toBe("Rep: Allô");
+    const v1Url = String(fetchMock.mock.calls[1][0]);
+    expect(v1Url).toContain("/v1/api/calls?");
+    expect(v1Url).toContain("allo_number=%2B33745809972");
+    expect((fetchMock.mock.calls[1] as unknown[])[1]).toMatchObject({ headers: { Authorization: "Api-Key k" } });
+  });
+
+  it("returns null when the call is not found or the API fails", async () => {
+    vi.stubEnv("ALLO_API_KEY", "k");
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    expect(await fetchAlloTranscript("cll-3")).toBeNull();
   });
 });
