@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ member: vi.fn(), conversation: vi.fn(), config: vi.fn(), request: vi.fn(), store: vi.fn(), send: vi.fn() }));
-vi.mock("@/lib/access", () => ({ requireInstagramAdmin: vi.fn(), requireMember: mocks.member, isManagerOrAdmin: (u: { role?: string }) => u.role === "ADMIN" || u.role === "MANAGER" }));
+vi.mock("@/lib/access", () => ({ requireInstagramAdmin: vi.fn(), requireInboxMember: mocks.member, isManagerOrAdmin: (u: { role?: string }) => u.role === "ADMIN" || u.role === "MANAGER" }));
 vi.mock("@/lib/db", () => ({ prisma: { instagramConversation: { findUniqueOrThrow: mocks.conversation }, instagramMessage: { updateMany: vi.fn() } } }));
 vi.mock("./client", () => ({ inboxConfig: mocks.config, metaRequest: mocks.request }));
 vi.mock("./whatsapp", () => ({ sendWhatsappText: mocks.send, WHATSAPP_KEY: "crm_whatsapp", WHATSAPP_CONVERSATION_PREFIX: "crm_whatsapp:" }));

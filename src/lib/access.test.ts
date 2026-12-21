@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("REDIRECT_LOGIN"); } }));
-import { canAccessInstagram, canAccessOutbound, prospectScope, requireAdmin, requireInstagramAdmin, requireManager, requireMember, requireOutboundAccess } from "./access";
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(to === "/login" ? "REDIRECT_LOGIN" : `REDIRECT:${to}`); } }));
+import { canAccessInstagram, canAccessOutbound, prospectScope, requireAdmin, requireInboxMember, requireInstagramAdmin, requireManager, requireMember, requireOutboundAccess } from "./access";
 
 beforeEach(() => { vi.unstubAllEnvs(); mocks.auth.mockReset(); });
 describe("CRM access boundaries (ADMIN / MANAGER / COMMERCIAL)", () => {
@@ -39,5 +39,16 @@ describe("CRM access boundaries (ADMIN / MANAGER / COMMERCIAL)", () => {
     expect(prospectScope({ id: "rep", role: "COMMERCIAL" })).toEqual({ OR: [{ assignedToId: "rep" }, { assignedToId: null, tournee: { assignedToId: "rep" } }] });
     expect(prospectScope({ id: "mgr", role: "MANAGER" })).toEqual({});
     expect(prospectScope({ id: "admin", role: "ADMIN" })).toEqual({});
+  });
+  it("confines the INSTAGRAM login to the Instagram desk", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: "insta", role: "INSTAGRAM", email: "insta@glaura.fr" } });
+    await expect(requireMember()).rejects.toThrow("REDIRECT:/instagram");
+    await expect(requireManager()).rejects.toThrow("REDIRECT:/instagram");
+    await expect(requireAdmin()).rejects.toThrow("REDIRECT:/instagram");
+    await expect(requireInboxMember()).resolves.toMatchObject({ id: "insta" });
+    await expect(requireInstagramAdmin()).resolves.toMatchObject({ id: "insta" });
+    await expect(requireOutboundAccess()).resolves.toMatchObject({ id: "insta" });
+    expect(canAccessInstagram({ role: "INSTAGRAM" })).toBe(true);
+    expect(canAccessOutbound({ role: "INSTAGRAM" })).toBe(true);
   });
 });

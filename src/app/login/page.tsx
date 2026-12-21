@@ -87,6 +87,52 @@ export default async function LoginPage({
           </form>
         </details>
 
+        <details className="mt-3 border-t border-slate-100 pt-4">
+          <summary className="cursor-pointer text-center text-xs font-medium text-slate-400 hover:text-slate-600">
+            Accès Instagram
+          </summary>
+          <form
+            action={async (fd) => {
+              "use server";
+              try {
+                await signIn("instagram-password", { email: fd.get("email"), password: fd.get("password"), redirectTo: "/instagram" });
+              } catch (error) {
+                if (error instanceof AuthError) {
+                  redirect(`/login?error=${encodeURIComponent(error.type)}`);
+                }
+                throw error;
+              }
+            }}
+            className="mt-3 space-y-3"
+          >
+            <label className="block text-sm font-medium text-slate-700" htmlFor="instagram-email">
+              Email
+            </label>
+            <input
+              id="instagram-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+              required
+            />
+            <label className="block text-sm font-medium text-slate-700" htmlFor="instagram-password">
+              Mot de passe
+            </label>
+            <input
+              id="instagram-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+              required
+            />
+            <button className="w-full rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
+              Accéder à la messagerie Instagram
+            </button>
+          </form>
+        </details>
+
         {isDev && (
           <form
             action={async () => {
