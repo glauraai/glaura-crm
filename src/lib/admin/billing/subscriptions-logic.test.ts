@@ -67,6 +67,9 @@ describe("summarizeSubscriptions", () => {
   it("lists failing subscriptions sorted by name", () => {
     expect(s.failing.map((r) => r.providerId)).toEqual(["9", "12", "8"]);
   });
+  it("lists free subscriptions (free plan or exempt) sorted by name", () => {
+    expect(s.free.map((r) => [r.providerId, r.billingExempt])).toEqual([["6", true], ["10", false]]);
+  });
   it("groups only paying + trialing, grouped by base plan", () => {
     expect(s.activeCount).toBe(5);
     expect(s.groups.map((g) => [g.planCode, g.count, g.trialing])).toEqual([["salon_v3", 3, 1], ["essentiel_v3", 1, 0], ["pro", 1, 0]]);

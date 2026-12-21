@@ -58,7 +58,7 @@ export function subscriptionBucket(r: SubscriptionRow): SubscriptionBucket {
 
 export type PlanGroup = { planCode: string; planName: string; count: number; trialing: number; priceCents: number | null; mrrCents: number; providers: SubscriptionRow[] };
 export type SubscriptionBuckets = { paying: number; failing: number; free: number; freeExempt: number; trialing: number };
-export type SubscriptionSummary = { groups: PlanGroup[]; activeCount: number; mrrCents: number; unpricedCount: number; buckets: SubscriptionBuckets; failing: SubscriptionRow[] };
+export type SubscriptionSummary = { groups: PlanGroup[]; activeCount: number; mrrCents: number; unpricedCount: number; buckets: SubscriptionBuckets; failing: SubscriptionRow[]; free: SubscriptionRow[] };
 
 const byName = (a: SubscriptionRow, b: SubscriptionRow) => a.companyName.localeCompare(b.companyName, "fr");
 
@@ -96,6 +96,7 @@ export function summarizeSubscriptions(rows: SubscriptionRow[]): SubscriptionSum
       freeExempt: free.filter((r) => r.billingExempt).length, trialing: inBucket("trialing").length,
     },
     failing: [...inBucket("failing")].sort(byName),
+    free: [...free].sort(byName),
   };
 }
 
