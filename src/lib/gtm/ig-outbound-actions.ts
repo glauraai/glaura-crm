@@ -9,14 +9,15 @@ const SKIP_REASONS = ["MAUVAIS_COMPTE", "DEJA_CLIENT", "FERME", "AUTRE"] as cons
 
 export async function markDmSent(fd: FormData) {
   const me = await requireOutboundAccess();
-  const { prospectId } = z.object({ prospectId: z.string().min(1) }).parse(Object.fromEntries(fd));
+  const { prospectId, text } = z.object({ prospectId: z.string().min(1), text: z.string().trim().max(1000).optional() }).parse(Object.fromEntries(fd));
   const [{ cap }, sentToday] = await Promise.all([getConfig(), countSentToday()]);
   if (sentToday >= cap) throw new Error("Quota du jour atteint — reviens demain.");
   const candidate = await findValidCandidate(prospectId);
   if (!candidate) throw new Error("Ce salon n’est plus éligible à un DM sortant.");
   try {
     await prisma.outboundDm.create({
-      data: { prospectId, handle: candidate.handle, text: candidate.text, status: "SENT", sentAt: new Date(), sentById: me.id },
+      // Record what the operator actually wrote; the template text only when the draft was left empty.
+      data: { prospectId, handle: candidate.handle, text: text || candidate.text, status: "SENT", sentAt: new Date(), sentById: me.id },
     });
   } catch (e) {
     if ((e as { code?: string }).code !== "P2002") throw e; // double click: already recorded
