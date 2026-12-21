@@ -139,6 +139,14 @@ export function parseAlloWebhook(payload: unknown): ParsedAlloEvent | null {
 const ALLO_SPEAKER_LABELS: Record<string, string> = { USER: "Rep", EXTERNAL: "Salon" };
 const ALLO_CALLS_PAGE_SIZE = 50;
 const ALLO_MAX_PAGES = 10;
+// The agents-worker re-polls unfinished transcripts every 20s; cache each lookup
+// (hits and misses) so a stuck row costs at most one Allo lookup per TTL (HTTP 429 otherwise).
+const ALLO_TRANSCRIPT_CACHE_TTL_MS = 10 * 60 * 1000;
+const alloTranscriptCache = new Map<string, { at: number; value: string | null }>();
+
+export function clearAlloTranscriptCache(): void {
+  alloTranscriptCache.clear();
+}
 
 /** Formats Allo v1 `transcript` turns ({ source, text }) as "Rep: …" / "Salon: …" lines. */
 export function formatAlloTranscript(turns: unknown): string | null {
@@ -163,7 +171,15 @@ export function formatAlloTranscript(turns: unknown): string | null {
  */
 export async function fetchAlloTranscript(callId: string): Promise<string | null> {
   const apiKey = process.env.ALLO_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey || !callId.startsWith("cll-")) return null; // only calls have transcripts (not SMS msg-…)
+  const cached = alloTranscriptCache.get(callId);
+  if (cached && Date.now() - cached.at < ALLO_TRANSCRIPT_CACHE_TTL_MS) return cached.value;
+  const value = await lookupAlloTranscript(callId, apiKey);
+  alloTranscriptCache.set(callId, { at: Date.now(), value });
+  return value;
+}
+
+async function lookupAlloTranscript(callId: string, apiKey: string): Promise<string | null> {
   const base = (process.env.ALLO_API_BASE_URL?.trim() || "https://api.withallo.com").replace(/\/+$/, "");
   const get = async (path: string) => {
     const res = await fetch(`${base}${path}`, {
