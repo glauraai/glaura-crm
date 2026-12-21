@@ -33,11 +33,9 @@ export async function InboxView({ searchParams, channel }: { searchParams: Promi
   const sp = await searchParams;
   const config = manager && !whatsapp ? await inboxConfig() : null;
   const myAccount = manager || whatsapp ? null : await prisma.instagramAccount.findUnique({ where: { userId: user.id } });
-  const accounts = manager && !whatsapp ? await prisma.instagramAccount.findMany({ orderBy: { username: "asc" }, select: { userId: true, username: true } }) : [];
   const settings = await getOutreachSettings();
   const page = Math.max(1, Math.min(100000, Number.parseInt(sp.page ?? "", 10) || 1));
-  const accountFilter = manager && !whatsapp && sp.account ? { ownerUserId: sp.account === "main" ? null : sp.account } : {};
-  const where = { AND: [conversationWhere(sp), conversationScope(user, channel), accountFilter] };
+  const where = { AND: [conversationWhere(sp), conversationScope(user, channel)] };
   const [conversations, total, users, sync] = await Promise.all([
     prisma.instagramConversation.findMany({ where, orderBy: { lastMessageAt: "desc" }, take: 30, skip: (page - 1) * 30, include: { salon: { include: leadTrackingInclude }, messages: { orderBy: { sentAt: "desc" }, take: 1 } } }),
     prisma.instagramConversation.count({ where }), getAssignableUsers(),
@@ -83,9 +81,6 @@ export async function InboxView({ searchParams, channel }: { searchParams: Promi
       <label className="text-xs text-slate-600">Responsable<select name="owner" defaultValue={sp.owner ?? ""} className={`${input} mt-1`}>
         <option value="">Tous les commerciaux</option>{users.map(u => <option key={u.id} value={u.id}>{u.name ?? u.email}</option>)}
       </select></label>
-      {!whatsapp && <label className="text-xs text-slate-600">Compte Instagram<select name="account" defaultValue={sp.account ?? ""} className={`${input} mt-1`}>
-        <option value="">Tous les comptes</option><option value="main">Compte principal</option>{accounts.map(a => <option key={a.userId} value={a.userId}>@{a.username}</option>)}
-      </select></label>}
       <button className={button}>Filtrer</button><Link href={href({}, { view: sp.view ?? "open" })} className="px-2 py-2 text-sm text-slate-500">Réinitialiser</Link>
     </form>}
     <div className={`grid items-start gap-4 ${manager ? "xl:grid-cols-[250px_minmax(0,1fr)_300px]" : "xl:grid-cols-[250px_minmax(0,1fr)]"}`}>

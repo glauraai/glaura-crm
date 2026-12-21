@@ -40,11 +40,17 @@ describe("replyInstagram access", () => {
     await expect(replyInstagram(form())).rejects.toThrow("error=");
     expect(mocks.request).not.toHaveBeenCalled(); expect(mocks.store).not.toHaveBeenCalled();
   });
-  it("lets a manager reply to any account", async () => {
+  it("lets a manager reply on the main Glaura account", async () => {
+    mocks.member.mockResolvedValue({ id: "m", role: "MANAGER" });
+    mocks.conversation.mockResolvedValue(conv({ ownerUserId: null, providerKey: null }));
+    await expect(replyInstagram(form())).rejects.toThrow("/instagram");
+    expect(mocks.request).toHaveBeenCalled();
+  });
+  it("keeps a manager out of a rep's own inbox", async () => {
     mocks.member.mockResolvedValue({ id: "m", role: "MANAGER" });
     mocks.conversation.mockResolvedValue(conv({ ownerUserId: "rep2", providerKey: "crm_rep2" }));
-    await expect(replyInstagram(form())).rejects.toThrow("/instagram");
-    expect(mocks.config).toHaveBeenCalledWith("crm_rep2"); expect(mocks.request).toHaveBeenCalled();
+    await expect(replyInstagram(form())).rejects.toThrow("error=");
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 });
 
