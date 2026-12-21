@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { isManagerOrAdmin, requireManager } from "@/lib/access";
+import { isInstagramOnly, isManagerOrAdmin, requireManager } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { isDailyPriorityActive, startOfDay } from "@/lib/dailyPriority";
 import { geocodeAddress } from "@/lib/geocode";
@@ -25,7 +25,9 @@ import type { ActivityType, BookingTool, Metier, SalonStatus, SalonType } from "
 
 async function currentUser() {
   const s = await auth();
-  return s?.user ?? null;
+  // The Instagram-only login never acts on CRM data outside the inbox.
+  if (!s?.user || isInstagramOnly(s.user)) return null;
+  return s.user;
 }
 
 async function requireCurrentUser() {

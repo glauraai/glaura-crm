@@ -240,7 +240,7 @@ export async function getSalonOwners() {
 // appear as options; their historical salon assignments are untouched.
 export async function getAssignableUsers() {
   return prisma.user.findMany({
-    where: { active: true },
+    where: { active: true, role: { not: "INSTAGRAM" } }, // the shared Instagram login is not a sales rep
     orderBy: { name: "asc" },
     select: { id: true, name: true, email: true },
   });

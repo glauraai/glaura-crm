@@ -18,6 +18,7 @@ enum Role {
   COMMERCIAL
   MANAGER
   ADMIN
+  INSTAGRAM // shared Instagram-desk login: only the Instagram section
 }
 
 enum Metier {

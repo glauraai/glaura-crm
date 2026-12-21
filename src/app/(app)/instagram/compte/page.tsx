@@ -1,4 +1,4 @@
-import { isAdmin, requireMember } from "@/lib/access";
+import { isAdmin, requireInboxMember } from "@/lib/access";
 import { frenchDate } from "@/lib/crm-format";
 import { currentInstagramAccount } from "@/lib/instagram-inbox/account-status";
 import { disconnectInstagram, startInstagramConnect } from "@/lib/instagram-inbox/account-actions";
@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 const button = "rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700";
 
 export default async function InstagramAccountPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const user = await requireMember();
+  const user = await requireInboxMember();
   const sp = await searchParams;
   const account = await currentInstagramAccount(user.id);
   const connected = account?.status === "active";
