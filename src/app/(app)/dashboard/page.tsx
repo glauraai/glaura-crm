@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { frenchDate } from "@/lib/crm-format";
 import { canAccessInstagram, isManagerOrAdmin, requireMember } from "@/lib/access";
+import { conversationScope } from "@/lib/instagram-inbox/scope";
 import Link from "next/link";
 import { getDashboard } from "@/lib/dashboard";
 import { getSalonOwners } from "@/lib/salons";
@@ -60,7 +61,7 @@ export default async function DashboardPage({
     prisma.salesTask.findMany({ where: { ...taskScope, doneAt: null }, orderBy: { dueAt: "asc" }, take: 6, select: { id: true, title: true, dueAt: true, assignedTo: { select: { name: true, email: true } }, salon: { select: { name: true } }, prospect: { select: { name: true } } } }),
     prisma.salesTask.count({ where: { ...taskScope, doneAt: null, dueAt: { lt: new Date() } } }),
     isAdmin ? prisma.prospect.count({ where: { assignedToId: null, tourneeId: null, status: "NOUVEAU" } }) : Promise.resolve(0),
-    session?.user && canAccessInstagram(session.user) ? prisma.instagramConversation.count({ where: { channel: "instagram", resolvedAt: null } }) : Promise.resolve(0),
+    session?.user && canAccessInstagram(session.user) ? prisma.instagramConversation.count({ where: { AND: [conversationScope(session.user, "instagram"), { resolvedAt: null }] } }) : Promise.resolve(0),
     prisma.agentSuggestion.count({ where: { status: "PENDING", ...(selectedOwnerId ? { assignedToId: selectedOwnerId } : {}) } }),
     prisma.activity.count({ where: { ...activityOwnerScope, type: "APPEL", createdAt: { gte: periodSince } } }),
     prisma.activity.count({ where: { ...activityOwnerScope, isDecisionMakerCall: true, createdAt: { gte: periodSince } } }),
