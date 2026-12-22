@@ -11,7 +11,7 @@ export type ReportSuggestion = {
 
 const MAX_DUE_DAYS = 60;
 
-const rawSchema = z.object({
+export const reportSuggestionSchema = z.object({
   stage: z.enum(OPPORTUNITY_STAGE_ORDER as [OpportunityStage, ...OpportunityStage[]]),
   lossReason: z.string().optional().nullable(),
   nextTask: z
@@ -23,7 +23,7 @@ const rawSchema = z.object({
 
 /** Validates the model output; returns null when it cannot be trusted. */
 export function parseReportSuggestion(raw: unknown): ReportSuggestion | null {
-  const parsed = rawSchema.safeParse(raw);
+  const parsed = reportSuggestionSchema.safeParse(raw);
   if (!parsed.success) return null;
   const { stage, lossReason, nextTask, summary } = parsed.data;
   const reason = lossReason?.trim();

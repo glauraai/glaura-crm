@@ -8,7 +8,7 @@ import { checkUserAiBudget, runCachedHaikuJson } from "@/lib/agents/llm";
 import { moveOpportunityStage } from "@/lib/pipeline/actions";
 import { OPPORTUNITY_STAGE_ORDER, STAGE_META_MAP } from "@/lib/pipeline/stages";
 import { parisDateInput, parisDeadline } from "@/lib/crm-format";
-import { REPORT_SYSTEM_PROMPT, parseReportSuggestion } from "./report-suggestion";
+import { REPORT_SYSTEM_PROMPT, parseReportSuggestion, reportSuggestionSchema } from "./report-suggestion";
 import type { OpportunityStage } from "@/generated/prisma/enums";
 
 export type ReportDraft = {
@@ -120,6 +120,7 @@ export async function analyzeMeetingReport(activityId: string, reportText: strin
     const { output } = await runCachedHaikuJson({
       systemPrompt: REPORT_SYSTEM_PROMPT,
       userPayload: { salon: activity.salon.name, currentStage: opp?.stage ?? null, report },
+      schema: reportSuggestionSchema,
       parse: parseReportSuggestion,
     });
     if (!output) return manual("Suggestion IA inexploitable : complétez la suite manuellement.");

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { OPPORTUNITY_STAGE_ORDER } from "@/lib/pipeline/stages";
-import { runCachedHaikuText, stripJsonCodeFences } from "./llm";
+import { runCachedHaikuJson } from "./llm";
 
 const stageEnum = z.enum(OPPORTUNITY_STAGE_ORDER as [string, ...string[]]);
 
@@ -106,14 +106,14 @@ export async function runEchoExtraction(input: {
     transcript: input.transcriptText.slice(0, 24_000),
   });
 
-  const { text, usage } = await runCachedHaikuText({
+  return runCachedHaikuJson({
     systemPrompt: ECHO_SYSTEM_PROMPT,
-    userContent: userPrompt,
+    userPayload: userPrompt,
+    schema: echoOutputSchema,
+    parse: parseEchoOutput,
     // Haiku 5.5 allocates thinking tokens inside max_tokens — keep >= 2000 so JSON is never truncated.
     maxTokens: 2000,
   });
-
-  return { output: parseEchoOutput(JSON.parse(stripJsonCodeFences(text))), usage };
 }
 
 export function twelveMonthsAgo(now = new Date()): Date {

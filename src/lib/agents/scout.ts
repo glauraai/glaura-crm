@@ -170,6 +170,7 @@ export async function generateScoutBriefForSalon(salonId: string, requestedById?
             contacts: salon.contacts.map((c) => ({ name: c.name, role: c.role, isDecisionMaker: c.isDecisionMaker })),
             recentNotes: recentNotes.slice(0, 5),
           },
+          schema: scoutBriefSchema,
           parse: (raw) => scoutBriefSchema.parse(raw),
           maxTokens: 900,
         });

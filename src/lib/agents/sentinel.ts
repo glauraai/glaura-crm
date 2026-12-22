@@ -124,7 +124,7 @@ export function evaluateDealRiskSignals(input: DealRiskInput, now = new Date()):
   return signals;
 }
 
-const sentinelRelanceSchema = z.object({
+export const sentinelRelanceSchema = z.object({
   followUpMessage: z.string().min(10),
   channel: z.enum(["APPEL", "EMAIL", "WHATSAPP", "INSTAGRAM"]).default("APPEL"),
   taskTitle: z.string().min(5),
@@ -241,6 +241,7 @@ export async function runSentinelSweep(now = new Date()) {
               signals: signals.map((s) => ({ code: s.code, reason: s.reason })),
               monthlyAmountEur: opp.monthlyAmountEur,
             },
+            schema: sentinelRelanceSchema,
             parse: (raw) => sentinelRelanceSchema.parse(raw),
             maxTokens: 1600,
           });
