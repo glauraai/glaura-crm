@@ -1,0 +1,21 @@
+/* Typography for the markdown sales playbook (no Tailwind typography plugin in this app). */
+.playbook-prose { color: #334155; font-size: 0.95rem; line-height: 1.7; }
+.playbook-prose h1 { font-size: 1.875rem; font-weight: 700; color: #020617; margin: 0 0 1rem; }
+.playbook-prose h2 { font-size: 1.5rem; font-weight: 700; color: #020617; margin: 3rem 0 1rem; padding-top: 1.5rem; border-top: 1px solid #e2e8f0; scroll-margin-top: 1rem; }
+.playbook-prose h3 { font-size: 1.15rem; font-weight: 600; color: #0f172a; margin: 2rem 0 0.75rem; scroll-margin-top: 1rem; }
+.playbook-prose h4 { font-size: 1rem; font-weight: 600; color: #0f172a; margin: 1.5rem 0 0.5rem; scroll-margin-top: 1rem; }
+.playbook-prose p { margin: 0.75rem 0; }
+.playbook-prose ul, .playbook-prose ol { margin: 0.75rem 0; padding-left: 1.5rem; }
+.playbook-prose ul { list-style: disc; }
+.playbook-prose ol { list-style: decimal; }
+.playbook-prose li { margin: 0.25rem 0; }
+.playbook-prose strong { color: #0f172a; font-weight: 600; }
+.playbook-prose a { color: #4f46e5; text-decoration: underline; text-underline-offset: 2px; }
+.playbook-prose blockquote { margin: 0.75rem 0; padding: 0.5rem 1rem; border-left: 3px solid #a5b4fc; background: #eef2ff; border-radius: 0 0.5rem 0.5rem 0; color: #1e293b; }
+.playbook-prose blockquote p { margin: 0.25rem 0; }
+.playbook-prose table { display: block; overflow-x: auto; width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.875rem; }
+.playbook-prose th, .playbook-prose td { border: 1px solid #e2e8f0; padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
+.playbook-prose th { background: #f8fafc; font-weight: 600; color: #0f172a; }
+.playbook-prose hr { margin: 2rem 0; border-color: #e2e8f0; }
+.playbook-prose img { max-width: 100%; border-radius: 0.5rem; margin: 0.5rem 0; }
+.playbook-prose .playbook-missing-image { display: inline-block; font-style: italic; color: #64748b; }

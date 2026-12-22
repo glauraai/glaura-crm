@@ -1,7 +1,6 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { OPPORTUNITY_STAGE_ORDER } from "@/lib/pipeline/stages";
-import { estimateAnthropicCostEur } from "./budget";
+import { runCachedHaikuText, stripJsonCodeFences } from "./llm";
 
 const stageEnum = z.enum(OPPORTUNITY_STAGE_ORDER as [string, ...string[]]);
 
@@ -99,9 +98,6 @@ export async function runEchoExtraction(input: {
   if (!apiKey) {
     throw new Error("ANTHROPIC_API_KEY manquante pour ECHO.");
   }
-  const model = process.env.CRM_SALES_AGENT_MODEL?.trim() || "claude-haiku-5-5";
-  const client = new Anthropic({ apiKey });
-
   const userPrompt = JSON.stringify({
     salonName: input.salonName,
     currentStage: input.currentStage,
@@ -110,45 +106,14 @@ export async function runEchoExtraction(input: {
     transcript: input.transcriptText.slice(0, 24_000),
   });
 
-  const msg = await client.messages.create({
-    model,
+  const { text, usage } = await runCachedHaikuText({
+    systemPrompt: ECHO_SYSTEM_PROMPT,
+    userContent: userPrompt,
     // Haiku 5.5 allocates thinking tokens inside max_tokens — keep >= 2000 so JSON is never truncated.
-    max_tokens: 2000,
-    system: [{ type: "text", text: ECHO_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-    messages: [{ role: "user", content: userPrompt }],
+    maxTokens: 2000,
   });
 
-  const textBlock = msg.content.find((c) => c.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
-    throw new Error("Réponse ECHO vide.");
-  }
-
-  let cleaned = textBlock.text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  const firstBrace = cleaned.indexOf("{");
-  const lastBrace = cleaned.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
-  }
-
-  const rawUsage = msg.usage as unknown as Record<string, number | undefined>;
-  const inputTokens = rawUsage.input_tokens ?? 0;
-  const outputTokens = rawUsage.output_tokens ?? 0;
-  const cacheReadTokens = rawUsage.cache_read_input_tokens ?? 0;
-  const cacheWriteTokens = rawUsage.cache_creation_input_tokens ?? 0;
-  const costEur = estimateAnthropicCostEur(model, {
-    inputTokens,
-    outputTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
-  });
-
-  return {
-    output: parseEchoOutput(JSON.parse(cleaned)),
-    usage: { model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costEur },
-  };
+  return { output: parseEchoOutput(JSON.parse(stripJsonCodeFences(text))), usage };
 }
 
 export function twelveMonthsAgo(now = new Date()): Date {

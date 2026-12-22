@@ -8,6 +8,7 @@ import {
   extractUsageCostEur,
   isMonthlyAiBudgetExceeded,
 } from "./budget";
+import { runLunaText, withAnthropicFallback } from "@/lib/llm/fallback";
 
 export const DEFAULT_SALES_AGENT_MODEL = "claude-haiku-5-5";
 
@@ -70,11 +71,35 @@ export async function runCachedHaikuText(input: {
     throw new Error("ANTHROPIC_API_KEY manquante.");
   }
   const model = configuredSalesAgentModel();
-  const client = new Anthropic({ apiKey });
+  const maxTokens = Math.max(input.maxTokens ?? 1600, 1600);
+  return withAnthropicFallback(
+    () => runAnthropicText({ ...input, apiKey, model, maxTokens }),
+    async () => {
+      const { text, ...usage } = await runLunaText({
+        system: input.systemPrompt,
+        user: input.userContent,
+        maxOutputTokens: maxTokens,
+      });
+      const costEur = estimateAnthropicCostEur(usage.model, usage);
+      return { text, usage: { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0, costEur } };
+    },
+    "agent",
+  );
+}
+
+async function runAnthropicText(input: {
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userContent: string;
+  maxTokens: number;
+}): Promise<{ text: string; usage: LlmUsageReport }> {
+  const { model } = input;
+  const client = new Anthropic({ apiKey: input.apiKey });
   const msg = await client.messages.create({
     model,
     // claude-haiku-5-5 allocates adaptive thinking tokens out of max_tokens; keep >= 1600 to prevent truncated JSON.
-    max_tokens: Math.max(input.maxTokens ?? 1600, 1600),
+    max_tokens: input.maxTokens,
     system: [{ type: "text", text: input.systemPrompt, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: input.userContent }],
   });
