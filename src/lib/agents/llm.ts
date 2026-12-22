@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { z } from "zod";
 import { prisma } from "@/lib/db";
 import { startOfCurrentParisMonth } from "@/lib/pipeline/stages";
 import {
@@ -8,7 +9,7 @@ import {
   extractUsageCostEur,
   isMonthlyAiBudgetExceeded,
 } from "./budget";
-import { runLunaText, withAnthropicFallback } from "@/lib/llm/fallback";
+import { runLunaJson, runLunaText, stripJsonCodeFences, withAnthropicFallback } from "@/lib/llm/fallback";
 
 export const DEFAULT_SALES_AGENT_MODEL = "claude-haiku-5-5";
 
@@ -25,18 +26,7 @@ export function configuredSalesAgentModel(): string {
   return process.env.CRM_SALES_AGENT_MODEL?.trim() || DEFAULT_SALES_AGENT_MODEL;
 }
 
-export function stripJsonCodeFences(raw: string): string {
-  const trimmed = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "");
-  const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    return trimmed.slice(firstBrace, lastBrace + 1);
-  }
-  return trimmed;
-}
+export { stripJsonCodeFences };
 
 export async function checkUserAiBudget(userId: string | null | undefined): Promise<{
   allowed: boolean;
@@ -61,27 +51,33 @@ export async function checkUserAiBudget(userId: string | null | undefined): Prom
   return { allowed: !check.exceeded, spentEur, budgetEur, reason: check.reason };
 }
 
-export async function runCachedHaikuText(input: {
-  systemPrompt: string;
-  userContent: string;
-  maxTokens?: number;
-}): Promise<{ text: string; usage: LlmUsageReport }> {
+type AgentTextInput = { systemPrompt: string; userContent: string; maxTokens?: number };
+
+function anthropicRequest(input: AgentTextInput) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("ANTHROPIC_API_KEY manquante.");
   }
-  const model = configuredSalesAgentModel();
   const maxTokens = Math.max(input.maxTokens ?? 1600, 1600);
+  return { ...input, apiKey, model: configuredSalesAgentModel(), maxTokens };
+}
+
+function lunaUsageReport(usage: { model: string; inputTokens: number; outputTokens: number }): LlmUsageReport {
+  const costEur = estimateAnthropicCostEur(usage.model, usage);
+  return { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0, costEur };
+}
+
+export async function runCachedHaikuText(input: AgentTextInput): Promise<{ text: string; usage: LlmUsageReport }> {
+  const request = anthropicRequest(input);
   return withAnthropicFallback(
-    () => runAnthropicText({ ...input, apiKey, model, maxTokens }),
+    () => runAnthropicText(request),
     async () => {
       const { text, ...usage } = await runLunaText({
-        system: input.systemPrompt,
-        user: input.userContent,
-        maxOutputTokens: maxTokens,
+        system: request.systemPrompt,
+        user: request.userContent,
+        maxOutputTokens: request.maxTokens,
       });
-      const costEur = estimateAnthropicCostEur(usage.model, usage);
-      return { text, usage: { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0, costEur } };
+      return { text, usage: lunaUsageReport(usage) };
     },
     "agent",
   );
@@ -131,13 +127,35 @@ export async function runCachedHaikuJson<T>(input: {
   systemPrompt: string;
   userPayload: unknown;
   parse: (raw: unknown) => T;
+  /** Sent to the fallback model, which does not follow the prompt's JSON shape on its own. */
+  schema?: z.ZodType;
   maxTokens?: number;
 }): Promise<{ output: T; usage: LlmUsageReport }> {
-  const { text, usage } = await runCachedHaikuText({
+  const textInput = {
     systemPrompt: input.systemPrompt,
     userContent: typeof input.userPayload === "string" ? input.userPayload : JSON.stringify(input.userPayload),
     maxTokens: input.maxTokens ?? 1200,
+  };
+  const parseText = ({ text, usage }: { text: string; usage: LlmUsageReport }) => ({
+    output: input.parse(JSON.parse(stripJsonCodeFences(text))),
+    usage,
   });
-  const parsed = JSON.parse(stripJsonCodeFences(text));
-  return { output: input.parse(parsed), usage };
+  const { schema } = input;
+  if (!schema) return parseText(await runCachedHaikuText(textInput));
+
+  const request = anthropicRequest(textInput);
+  return withAnthropicFallback(
+    async () => parseText(await runAnthropicText(request)),
+    async () => {
+      const { output, ...usage } = await runLunaJson({
+        system: request.systemPrompt,
+        user: request.userContent,
+        schema,
+        name: "agent_output",
+        maxOutputTokens: request.maxTokens,
+      });
+      return { output: input.parse(output), usage: lunaUsageReport(usage) };
+    },
+    "agent",
+  );
 }

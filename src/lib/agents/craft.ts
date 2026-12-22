@@ -68,7 +68,7 @@ export function recommendCraftOffer(input: {
   };
 }
 
-const craftEmailSchema = z.object({
+export const craftEmailSchema = z.object({
   subject: z.string().min(5),
   body: z.string().min(20),
   toVerify: z.array(z.string()).default([]),
@@ -136,6 +136,7 @@ export async function generateCraftProposalForSalon(salonId: string, requestedBy
             qualification: qual,
             lastSummary: salon.transcripts[0]?.summary ?? null,
           },
+          schema: craftEmailSchema,
           parse: (raw) => craftEmailSchema.parse(raw),
           maxTokens: 700,
         });
