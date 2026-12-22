@@ -182,6 +182,7 @@ export async function evaluateTranscriptWithMentor(transcriptId: string) {
             durationSec: record.durationSec,
             transcript: text.slice(0, 20_000),
           },
+          schema: mentorEvaluationSchema,
           parse: (raw) => mentorEvaluationSchema.parse(raw),
           maxTokens: 1000,
         });

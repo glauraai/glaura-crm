@@ -3,13 +3,20 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { estimateAnthropicCostEur } from "@/lib/agents/budget";
-import { runCachedHaikuText } from "@/lib/agents/llm";
+import { craftEmailSchema } from "@/lib/agents/craft";
+import { echoOutputSchema } from "@/lib/agents/echo";
+import { runCachedHaikuJson, runCachedHaikuText } from "@/lib/agents/llm";
+import { mentorEvaluationSchema } from "@/lib/agents/mentor";
+import { scoutBriefSchema } from "@/lib/agents/scout";
+import { sentinelRelanceSchema } from "@/lib/agents/sentinel";
+import { reportSuggestionSchema } from "@/lib/meetings/report-suggestion";
 import { Output } from "@/lib/instagram-inbox/qualification";
 import { SalonExtractSchema } from "@/lib/onboarding/extract";
 import { MatchSchema } from "@/lib/onboarding/reels/select";
 import {
   fallbackModel,
   isAnthropicUnavailableError,
+  runLunaJson,
   runLunaStructured,
   runLunaText,
   withAnthropicFallback,
@@ -167,5 +174,52 @@ describe("runCachedHaikuText wiring", () => {
       text: "ok",
       usage: { model: "gpt-6-luna", inputTokens: 3, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, costEur: 0 },
     });
+  });
+});
+
+describe("runLunaJson", () => {
+  const schema = z.object({ qualification: z.object({ tool: z.string().optional() }) });
+  const input = { system: "s", user: "u", schema, name: "n", maxOutputTokens: 3000 };
+
+  it("sends the schema non-strict and validates the answer", async () => {
+    openai.create.mockResolvedValue({ output_text: '```json\n{"qualification":{}}\n```' });
+    await expect(runLunaJson(input)).resolves.toMatchObject({ output: { qualification: {} }, model: "gpt-6-luna" });
+    expect(openai.create.mock.calls[0][0].text).toEqual({
+      format: { type: "json_schema", name: "n", schema: z.toJSONSchema(schema, { io: "input" }), strict: false },
+    });
+  });
+
+  it("rejects an answer with the wrong shape, or a truncated one", async () => {
+    openai.create.mockResolvedValue({ output_text: "{}" });
+    await expect(runLunaJson(input)).rejects.toBeInstanceOf(z.ZodError);
+    openai.create.mockResolvedValue({ output_text: "{", status: "incomplete" });
+    await expect(runLunaJson(input)).rejects.toThrow("truncated");
+  });
+
+  it.each([
+    ["echo", echoOutputSchema],
+    ["sentinel", sentinelRelanceSchema],
+    ["craft", craftEmailSchema],
+    ["scout", scoutBriefSchema],
+    ["mentor", mentorEvaluationSchema],
+    ["meeting report", reportSuggestionSchema],
+  ])("the %s schema converts to JSON Schema", (_name, agentSchema) => {
+    expect(z.toJSONSchema(agentSchema, { io: "input" })).toMatchObject({ type: "object" });
+  });
+});
+
+describe("runCachedHaikuJson wiring", () => {
+  it("asks Luna for the schema when Anthropic is out of credit", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.spyOn(Anthropic.Messages.prototype, "create").mockRejectedValue(creditError());
+    openai.create.mockResolvedValue({ output_text: '{"a":"b"}', usage: { input_tokens: 3, output_tokens: 2 } });
+    const schema = z.object({ a: z.string() });
+    const run = runCachedHaikuJson({ systemPrompt: "s", userPayload: { q: 1 }, schema, parse: (raw) => schema.parse(raw) });
+    await expect(run).resolves.toEqual({
+      output: { a: "b" },
+      usage: { model: "gpt-6-luna", inputTokens: 3, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, costEur: 0 },
+    });
+    expect(openai.create).toHaveBeenCalledTimes(1);
+    expect(openai.create.mock.calls[0][0]).toMatchObject({ input: '{"q":1}', text: { format: { type: "json_schema" } } });
   });
 });

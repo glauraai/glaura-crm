@@ -1096,8 +1096,24 @@ type FreshaLocation = {
 function parseFreshaLocation(html: string): FreshaLocation | null {
   const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
   if (!m) return null;
-  const data = safeJsonParse<{ props?: { pageProps?: { data?: { location?: FreshaLocation } } } }>(m[1]);
-  return data?.props?.pageProps?.data?.location ?? null;
+  const data = safeJsonParse<{ props?: { pageProps?: FreshaPageProps } }>(m[1]);
+  const pageProps = data?.props?.pageProps;
+  return pageProps?.data?.location ?? dehydratedFreshaLocation(pageProps) ?? null;
+}
+
+type FreshaDehydratedQuery = { state?: { data?: { result?: { location?: FreshaLocation | null } } } };
+type FreshaPageProps = {
+  data?: { location?: FreshaLocation };
+  dehydratedState?: { queries?: FreshaDehydratedQuery[] };
+};
+
+/** Since 2026-12 Fresha ships the venue inside a dehydrated React Query cache entry. */
+function dehydratedFreshaLocation(pageProps: FreshaPageProps | undefined): FreshaLocation | null {
+  for (const query of asArray<FreshaDehydratedQuery>(pageProps?.dehydratedState?.queries)) {
+    const location = query?.state?.data?.result?.location;
+    if (location && typeof location === "object") return location;
+  }
+  return null;
 }
 
 function freshaDuration(item: FreshaItem): string {
