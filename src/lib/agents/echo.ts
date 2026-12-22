@@ -73,7 +73,8 @@ Règles strictes :
 - Les 6 angles de vente Glaura sont : "Acquisition et conversion", "Fidélisation et marketing", "Messages et appels hors horaires (Laura IA)", "Synchronisation d'agenda", "Réservation depuis les vidéos", "Gestion et pilotage".
 - Les stades valides sont : A_CONTACTER, CONTACTE, R1_PROGRAMME, R1_EFFECTUE, NO_SHOW, A_RELANCER, ANNULE, DEVIS_ENVOYE, ABONNE, COMPTE_ACTIVE, SIGNE, ENCAISSE, PERDU.
 - Inclus toujours un generationReport honnête (actionsTaken, assumptions, toVerify, sources).
-- Réponds UNIQUEMENT en JSON valide correspondant au schéma demandé.`;
+- Réponds UNIQUEMENT en JSON valide correspondant à ce schéma JSON :
+${JSON.stringify(z.toJSONSchema(echoOutputSchema, { io: "input" }))}`;
 
 export type EchoRunResult = {
   output: EchoOutput;
