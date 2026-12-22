@@ -48,3 +48,36 @@ describe("extractPageReviews (fresha)", () => {
     ]);
   });
 });
+
+describe("trimHtmlForExtraction (fresha React Query page, 2026-12)", () => {
+  // Fresha moved the venue from pageProps.data.location to a dehydrated
+  // React Query cache entry for the Location_Page_Query GraphQL operation.
+  const dehydratedPage = (location: unknown) =>
+    `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      props: {
+        pageProps: {
+          locationSlug: "x",
+          dehydratedState: {
+            queries: [
+              { queryKey: [{ operationName: "Other" }], state: { data: { result: { foo: 1 } } } },
+              {
+                queryKey: [{ operationName: "Location_Page_Query" }],
+                state: { data: { result: { geolocation: null, location } } },
+              },
+            ],
+          },
+        },
+      },
+    })}</script></html>`;
+
+  it("reads services and staff from the dehydrated location query", () => {
+    const text = trimHtmlForExtraction(dehydratedPage({
+      name: "FLEUR D'HEAVEN",
+      services: [{ name: "Ongles", items: [{ name: "Coupe d'ongles", caption: "10min", formattedRetailPrice: "€5" }] }],
+      employeeProfiles: { edges: [{ node: { displayName: "Chantal" } }] },
+    }), "fresha");
+    expect(text).toContain("FLEUR D'HEAVEN");
+    expect(text).toContain("Coupe d'ongles");
+    expect(text).toContain("- Chantal");
+  });
+});
