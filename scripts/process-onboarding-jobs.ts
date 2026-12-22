@@ -34,6 +34,7 @@ import {
 import { withSalonContactLogin } from "../src/lib/onboarding/contact-login";
 import { insertWithSequenceRetry } from "../src/lib/onboarding/job-event-sequence";
 import { emptyCatalogReason } from "../src/lib/onboarding/placeholder";
+import { withCrmDefaults } from "../src/lib/onboarding/crm-defaults";
 import { loadEnvConfig } from "@next/env";
 import type { PrismaClient } from "../src/generated/prisma/client";
 
@@ -297,10 +298,13 @@ async function processJob(prisma: Prisma, pipeline: Pipeline, id: string) {
   try {
     // Per-job `config` (JSON column) carries P6 overrides — login creds, enable
     // flag, mode, deposit, agent/review targets. Absent → legacy disabled behavior.
-    const overrides = await withSalonContactLogin(
-      (job.config ?? undefined) as OnboardingOverrides | undefined,
-      job.salon.contactEmail,
-      pipeline.emailAlreadyRegistered,
+    const overrides = withCrmDefaults(
+      job.config == null,
+      await withSalonContactLogin(
+        (job.config ?? undefined) as OnboardingOverrides | undefined,
+        job.salon.contactEmail,
+        pipeline.emailAlreadyRegistered,
+      ),
     );
     const isDemoFlow = overrides?.onboardingFlow === "demo";
     const isDemoLaura = isLauraDemoJob(overrides);
