@@ -4,12 +4,13 @@ import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { runLunaStructured, withAnthropicFallback } from "@/lib/llm/fallback";
 
 export const TEMPERATURES = ["CHAUD", "TIEDE", "A_RECONTACTER", "FROID"] as const;
 export const QUALIFICATION_LABEL = LEAD_TEMPERATURE_LABEL;
 export const QUALIFICATION_STYLE = { CHAUD: "bg-rose-100 text-rose-800", TIEDE: "bg-amber-100 text-amber-800", A_RECONTACTER: "bg-sky-100 text-sky-800", FROID: "bg-slate-100 text-slate-700" };
 export const temperatureSchema = z.enum(TEMPERATURES);
-const Output = z.object({ temperature: temperatureSchema, reason: z.string(), action: z.string(), confidence: z.enum(["HIGH", "MEDIUM", "LOW"]) });
+export const Output = z.object({ temperature: temperatureSchema, reason: z.string(), action: z.string(), confidence: z.enum(["HIGH", "MEDIUM", "LOW"]) });
 const ValidatedOutput = Output.extend({ reason: z.string().trim().min(1).max(600), action: z.string().trim().min(1).max(200) });
 export type Qualification = z.infer<typeof Output>;
 export type QualificationMessage = { id: string; text: string; incoming: boolean; sentAt: Date };
@@ -30,12 +31,20 @@ export async function classifyLead(latest: QualificationMessage, context: Qualif
   if (!latest.incoming) throw new Error("La qualification doit se baser sur un message entrant.");
   if (!latest.text.trim() || /^\[(Pièce jointe|Message supprimé)/.test(latest.text)) return { temperature: "A_RECONTACTER", reason: "Le dernier message ne contient pas de texte exploitable. Une vérification humaine est nécessaire.", action: "Vérifier le dernier message dans Instagram", confidence: "LOW" };
   if (process.env.CRM_LEAD_QUALIFIER_AI_ENABLED !== "true") return classifyLeadLocally(latest, context, now);
-  const client = new Anthropic({ timeout: 30000, maxRetries: 0 });
-  const response = await client.messages.parse({ model: "claude-haiku-4-5", max_tokens: 600, system: SYSTEM,
-    output_config: { format: zodOutputFormat(Output) },
-    messages: [{ role: "user", content: JSON.stringify({ today: now.toISOString(), latestIncoming: { text: latest.text.slice(0, 6000), sentAt: latest.sentAt.toISOString() }, context: context.slice(-6).map(m => ({ direction: m.incoming ? "contact" : "glaura", text: m.text.slice(0, 1500), sentAt: m.sentAt.toISOString() })) }) }],
-  });
-  const result = ValidatedOutput.parse(response.parsed_output);
+  const userContent = JSON.stringify({ today: now.toISOString(), latestIncoming: { text: latest.text.slice(0, 6000), sentAt: latest.sentAt.toISOString() }, context: context.slice(-6).map(m => ({ direction: m.incoming ? "contact" : "glaura", text: m.text.slice(0, 1500), sentAt: m.sentAt.toISOString() })) });
+  const parsed = await withAnthropicFallback(
+    async () => {
+      const client = new Anthropic({ timeout: 30000, maxRetries: 0 });
+      const response = await client.messages.parse({ model: "claude-haiku-4-5", max_tokens: 600, system: SYSTEM,
+        output_config: { format: zodOutputFormat(Output) },
+        messages: [{ role: "user", content: userContent }],
+      });
+      return response.parsed_output;
+    },
+    async () => (await runLunaStructured({ system: SYSTEM, user: userContent, schema: Output, name: "lead_qualification", maxOutputTokens: 600, timeoutMs: 30000 })).output,
+    "lead qualification",
+  );
+  const result = ValidatedOutput.parse(parsed);
   if (result.confidence === "LOW") return { ...result, temperature: "A_RECONTACTER", action: "Vérifier manuellement l’intérêt et les préférences du salon avant tout nouveau contact" };
   return revalidateOldInterest(result, latest, now);
 }

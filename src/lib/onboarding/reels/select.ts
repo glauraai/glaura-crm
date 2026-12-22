@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import { runLunaStructured, withAnthropicFallback } from "@/lib/llm/fallback";
 import type { Reel } from "./ig-reels";
 
 // Picks which reels are worth seeding: the newest ones whose caption shows one
@@ -17,7 +18,7 @@ export type ReelClassifier = (candidates: CaptionCandidate[], services: string[]
 // "sounds beauty-related" is not enough. Mirrors the publishable rule of the
 // backend matcher (goglow-firebase instagram/serviceMatcherLLM.js), which
 // otherwise hides the reel after upload and wastes one of the 5 slots.
-const MatchSchema = z.object({
+export const MatchSchema = z.object({
   matches: z.array(z.object({ reelId: z.string(), serviceNumber: z.number() })),
 });
 
@@ -37,23 +38,40 @@ const SYSTEM_PROMPT = [
   "Dans le doute, écarte. Réponds avec les reels gardés et le numéro du service.",
 ].join(" ");
 
-/** Default classifier: one Haiku call for all captions. */
-export const haikuReelClassifier: ReelClassifier = async (candidates, services) => {
+async function matchWithHaiku(userContent: string) {
   const client = new Anthropic({ timeout: 60_000 });
   const response = await client.messages.parse({
     model: MODEL,
     max_tokens: 4096, // Haiku 5.5 thinking counts toward the cap
     system: SYSTEM_PROMPT,
     output_config: { format: zodOutputFormat(MatchSchema), effort: "low" },
-    messages: [{
-      role: "user",
-      content: `Services du salon :\n${services.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nReels :\n${JSON.stringify(candidates)}`,
-    }],
+    messages: [{ role: "user", content: userContent }],
   });
+  return response.parsed_output;
+}
+
+/** Default classifier: one Haiku call for all captions. */
+export const haikuReelClassifier: ReelClassifier = async (candidates, services) => {
+  const userContent = `Services du salon :\n${services.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nReels :\n${JSON.stringify(candidates)}`;
+  const parsed = await withAnthropicFallback(
+    () => matchWithHaiku(userContent),
+    async () => {
+      const { output } = await runLunaStructured({
+        system: SYSTEM_PROMPT,
+        user: userContent,
+        schema: MatchSchema,
+        name: "reel_matches",
+        maxOutputTokens: 4096,
+        timeoutMs: 60_000,
+      });
+      return output;
+    },
+    "reel selection",
+  );
   const ids = new Set(candidates.map((c) => c.id));
   const validService = (n: number) => Number.isInteger(n) && n >= 1 && n <= services.length;
   return new Set(
-    (response.parsed_output?.matches ?? [])
+    (parsed?.matches ?? [])
       .filter((m) => ids.has(m.reelId) && validService(m.serviceNumber))
       .map((m) => m.reelId),
   );
