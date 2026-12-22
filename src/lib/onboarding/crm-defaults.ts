@@ -1,7 +1,7 @@
 import type { OnboardingOverrides } from "../onboarding";
 
 /** Max published booking-page reviews imported by the CRM "Préparer le compte" button. */
-export const CRM_REVIEW_TARGET = 15;
+export const CRM_REVIEW_TARGET = 100;
 
 /**
  * Defaults for jobs queued by the CRM button (no per-job config). Jobs that
