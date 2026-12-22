@@ -31,9 +31,24 @@ export function configuredMonthlyRunLimit(): number | null {
   return Number.isInteger(raw) && raw > 0 ? raw : null;
 }
 
+function envPrice(raw: string | undefined): number {
+  const price = Number(raw);
+  return Number.isFinite(price) && price > 0 ? price : 0;
+}
+
+/** Non-Claude (OpenAI fallback) models are priced from env; 0 when unset. */
+function fallbackRates(): ModelRatesUsdPerM {
+  return {
+    input: envPrice(process.env.CRM_FALLBACK_INPUT_USD_PER_MTOK),
+    output: envPrice(process.env.CRM_FALLBACK_OUTPUT_USD_PER_MTOK),
+    cacheRead: 0,
+    cacheWrite: 0,
+  };
+}
+
 export function estimateAnthropicCostEur(model: string, usage: AiTokenUsage): number {
   const key = Object.keys(MODEL_RATES).find((k) => model.includes(k)) ?? "claude-haiku-5-5";
-  const rates = MODEL_RATES[key];
+  const rates = model.startsWith("claude-") ? MODEL_RATES[key] : fallbackRates();
   const usd =
     (Math.max(0, usage.inputTokens) * rates.input +
       Math.max(0, usage.outputTokens) * rates.output +

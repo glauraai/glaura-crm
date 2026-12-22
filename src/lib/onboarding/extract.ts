@@ -25,6 +25,7 @@ import type { CheerioAPI } from "cheerio";
 import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { runLunaStructured, withAnthropicFallback } from "@/lib/llm/fallback";
 import { GLAURA_CATEGORY_NAMES } from "./categories";
 import type { SourceType } from "./expand";
 
@@ -1285,7 +1286,25 @@ function buildUserPrompt(trimmed: string, sourceType: SourceType, url: string, h
   return promptLines.filter((line): line is string => line !== null).join("\n");
 }
 
-async function callExtraction(client: Anthropic, userPrompt: string): Promise<RawExtract> {
+function callExtraction(client: Anthropic, userPrompt: string): Promise<RawExtract> {
+  return withAnthropicFallback(
+    () => callAnthropicExtraction(client, userPrompt),
+    async () => {
+      const { output } = await runLunaStructured({
+        system: SYSTEM_PROMPT,
+        user: userPrompt,
+        schema: SalonExtractSchema,
+        name: "salon_extract",
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        timeoutMs: 600_000,
+      });
+      return output;
+    },
+    "onboarding extraction",
+  );
+}
+
+async function callAnthropicExtraction(client: Anthropic, userPrompt: string): Promise<RawExtract> {
   const response = await client.messages.parse({
     model: EXTRACTION_MODEL,
     max_tokens: MAX_OUTPUT_TOKENS,
