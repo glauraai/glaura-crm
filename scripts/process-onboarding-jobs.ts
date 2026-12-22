@@ -35,6 +35,7 @@ import { withSalonContactLogin } from "../src/lib/onboarding/contact-login";
 import { insertWithSequenceRetry } from "../src/lib/onboarding/job-event-sequence";
 import { emptyCatalogReason } from "../src/lib/onboarding/placeholder";
 import { withCrmDefaults } from "../src/lib/onboarding/crm-defaults";
+import { withFreshaReviews } from "../src/lib/onboarding/fresha-reviews";
 import { loadEnvConfig } from "@next/env";
 import type { PrismaClient } from "../src/generated/prisma/client";
 
@@ -359,10 +360,12 @@ async function processJob(prisma: Prisma, pipeline: Pipeline, id: string) {
     });
 
     // 2. Extract — Haiku structured output from the trimmed HTML.
-    const extract = await pipeline.extractSalon(expanded.html, expanded.sourceType, sourceUrl, undefined, fast.extract);
+    const pageExtract = await pipeline.extractSalon(expanded.html, expanded.sourceType, sourceUrl, undefined, fast.extract);
+    // Fresha's page only embeds its 6 newest reviews; page through the rest.
+    const extract = await withFreshaReviews(pageExtract, expanded.sourceType, sourceUrl, overrides?.reviewTarget ?? 0);
     await emit("system", {
       type: "extract_done",
-      text: `extracted "${extract.salon.name}" — ${extract.services.length} service(s), ${extract.staff.length} staff`,
+      text: `extracted "${extract.salon.name}" — ${extract.services.length} service(s), ${extract.staff.length} staff, ${extract.reviews?.length ?? 0} review(s)`,
       data: {
         name: extract.salon.name,
         address: extract.salon.address,
